@@ -412,55 +412,58 @@ namespace Digi.BuildInfo.Features.GUI
             Header(sb, "Grid Storage");
 
             bool canStoreGrids = settings.GridStorageMaxPerPlayer > 0;
-            const string RetrievalFormula = "\nRetrieval time formula: (MinimumTime + MinutesPerPCU * StoredShipPCU) / RetrievalTimeDivider";
+            const string RetrievalFormula = "\nRetrieval minutes = (MinimumTime + MinutesPerPCU * StoredShipPCU + MinutesPerKm * StoredDistanceKm) * RetrievalTimeDivider\nThen capped by MaximuimTime";
 
             PrintSetting(sb, nameof(settings.GridStorageMaxPerPlayer), settings.GridStorageMaxPerPlayer, DefaultSettings.GridStorageMaxPerPlayer, false,
-                NewSettingTag + "Max Stored Ships", "The maximum number of ships a player can send to storage using a Services Terminal." +
+                "Max Stored Ships", "The maximum number of ships a player can send to storage using a Services Terminal." +
                                                     "\nSet to 0 to disable grid storage in the world.");
 
+            PrintSetting(sb, nameof(settings.GridStorageCombatCooldown), settings.GridStorageCombatCooldown, DefaultSettings.GridStorageCombatCooldown, false,
+                NewSettingTag + "Combat Cooldown", "Seconds for the grid to not receive damage or grinding in order to be allowed to be stored. 0 disables this limitation.",
+                GrayIfFalse(canStoreGrids));
+
             PrintSetting(sb, nameof(settings.GridStorageAllowsInventory), settings.GridStorageAllowsInventory, DefaultSettings.GridStorageAllowsInventory, false,
-                NewSettingTag + "Allow Items in Stored Grids", "When enabled, grids sent to storage are allowed to have items in their inventory.",
+                "Allow Items in Stored Grids", "When enabled, grids sent to storage are allowed to have items in their inventory.",
                 GrayIfFalse(canStoreGrids));
 
             PrintSetting(sb, nameof(settings.GridStorageMinutesPerPCU), settings.GridStorageMinutesPerPCU, DefaultSettings.GridStorageMinutesPerPCU, false,
-                NewSettingTag + "Retrieval Minutes Per PCU", "How many minutes each PCU point will add to the retrieval time." + RetrievalFormula,
+                "Retrieval Minutes Per PCU", "How many minutes each PCU point will add to the retrieval time." + RetrievalFormula,
+                GrayIfFalse(canStoreGrids));
+
+            PrintSetting(sb, nameof(settings.GridStorageMinutesPerKm), settings.GridStorageMinutesPerKm, DefaultSettings.GridStorageMinutesPerKm, false,
+                NewSettingTag + "Minutes Per Km", "Minutes added to retrieval per kilometer from original storage location." + RetrievalFormula,
                 GrayIfFalse(canStoreGrids));
 
             PrintFormattedNumber(sb, nameof(settings.GridStorageRetrievalTimeMinMinutes), settings.GridStorageRetrievalTimeMinMinutes, DefaultSettings.GridStorageRetrievalTimeMinMinutes, false,
-                NewSettingTag + "Retrieval Minimum Time", "min", "Starting amount of minutes for retrieval before PCU, but the final time can be lower than this from the divider. " + RetrievalFormula,
+                "Retrieval Minimum Time", "min", "Starting amount of minutes for retrieval before PCU, but the final time can be lower than this from the divider. " + RetrievalFormula,
                 GrayIfFalse(canStoreGrids));
 
             PrintSetting(sb, nameof(settings.GridStorageRetrievalTimeMultiplier), settings.GridStorageRetrievalTimeMultiplier, DefaultSettings.GridStorageRetrievalTimeMultiplier, false,
-                NewSettingTag + "Retrieval Time Divider", "Divides the calculated time to retrieve by this number." +
-                                                          "\nIf this is 0 or negative, the retrieval is instant." + RetrievalFormula,
+                "Retrieval Time Multiplier", "Multiplies the calculated time to retrieve by this number." +
+                                             "\nIf this is 0 or negative, the retrieval is instant." + RetrievalFormula,
                 GrayIfFalse(canStoreGrids));
 
             PrintFormattedNumber(sb, nameof(settings.GridStorageRetrievalTimeMaxMinutes), settings.GridStorageRetrievalTimeMaxMinutes, DefaultSettings.GridStorageRetrievalTimeMaxMinutes, false,
-                NewSettingTag + "Retrieval Maximum Time", "min", "The calculated retrieval time is capped to this many minutes (not affected by the divider).",
+                "Retrieval Maximum Time", "min", "The calculated retrieval time is capped to this many minutes (not affected by the divider).",
+                GrayIfFalse(canStoreGrids));
+
+            PrintSetting(sb, nameof(settings.GridStorageMaxDistance), settings.GridStorageMaxDistance, DefaultSettings.GridStorageMaxDistance, false,
+                NewSettingTag + "Max Retrieve Distance", "Maximum distance in meters a Services Terminal can be from the original storage location to retrieve a grid. Set to 0 to disable.",
                 GrayIfFalse(canStoreGrids));
 
             PrintSetting(sb, nameof(settings.GridStorageQueueLimit), settings.GridStorageQueueLimit, DefaultSettings.GridStorageQueueLimit, false,
-                NewSettingTag + "Retrieval Max Queue", "Maximum amount of concurrent retrieval orders per-player.",
+                "Retrieval Max Queue", "Maximum amount of concurrent retrieval orders per-player.",
                 GrayIfFalse(canStoreGrids));
 
             PrintSetting(sb, nameof(settings.GridStorageExpediteCostPerSecond), settings.GridStorageExpediteCostPerSecond, DefaultSettings.GridStorageExpediteCostPerSecond, false,
-                NewSettingTag + "Expedite Cost Per Second", "Credits cost per remaining second for the 'expedite' feature." +
-                                                            "\nExpedite can only be used once per retrieval.",
+                "Expedite Cost Per Second", "Credits cost per remaining second for the 'expedite' feature." +
+                                            "\nExpedite can only be used once per retrieval.",
                 GrayIfFalse(canStoreGrids));
 
             PrintSetting(sb, nameof(settings.GridStorageExpediteFactor), settings.GridStorageExpediteFactor, DefaultSettings.GridStorageExpediteFactor, false,
-                NewSettingTag + "Expedite Factor", "Remaining time to retrieve a grid is multiplied by this value when a player uses the 'expedite' feature." +
-                                                   "\nExpedite can only be used once per retrieval.",
+                "Expedite Factor", "Remaining time to retrieve a grid is multiplied by this value when a player uses the 'expedite' feature." +
+                                   "\nExpedite can only be used once per retrieval.",
                 GrayIfFalse(canStoreGrids));
-
-            //{
-            //    int shipPCU = 10000;
-            //
-            //    float minutes = (settings.GridStorageRetrievalTimeMinMinutes + settings.GridStorageMinutesPerPCU * shipPCU) / settings.GridStorageRetrievalTimeMultiplier;
-            //    minutes = MathHelper.Clamp(minutes, 0f, settings.GridStorageRetrievalTimeMaxMinutes);
-            //
-            //    float seconds = minutes * 60;
-            //}
 #endif
         }
 
@@ -598,7 +601,7 @@ namespace Digi.BuildInfo.Features.GUI
 
 #if !(VERSION_200 || VERSION_201 || VERSION_202 || VERSION_203 || VERSION_204 || VERSION_205 || VERSION_206 || VERSION_207 || VERSION_208) // HACK: backwards compatible
             PrintSetting(sb, nameof(settings.ReputationDecayRate), settings.ReputationDecayRate, DefaultSettings.ReputationDecayRate, false,
-                NewSettingTag + "Reputation Decay", "Reputation will decay back to default values over time.");
+                "Reputation Decay", "Reputation will decay back to default values over time.");
 #endif
         }
 
