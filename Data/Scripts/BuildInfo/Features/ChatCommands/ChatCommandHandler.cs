@@ -9,6 +9,7 @@ namespace Digi.BuildInfo.Features.ChatCommands
     {
         public const string ModCommandPrefix = "/bi";
         public const string HelpAlternative = "/buildinfo";
+        const string TestChatEventsCmd = "testchatevents";
 
         /// <summary>
         /// Alias to command object for fast lookup.
@@ -114,6 +115,9 @@ namespace Digi.BuildInfo.Features.ChatCommands
             string alias = (args.Count > 1 ? args.Get(1) : "");
             Command cmd;
 
+            if(alias == TestChatEventsCmd)
+                return false; // ignore this particular command
+
             if(AliasToCommand.TryGetValue(alias, out cmd))
             {
                 args.IndexOffset = 2; // skip past main and sub-command so that parameters start from index 0
@@ -170,7 +174,7 @@ namespace Digi.BuildInfo.Features.ChatCommands
             bool send = false;
 
             // this only calls the modAPI events, it does not send any actual message
-            MyAPIUtilities.Static.EnterMessage(MyAPIGateway.Multiplayer.MyId, ModCommandPrefix, ref send);
+            MyAPIUtilities.Static.EnterMessage(MyAPIGateway.Multiplayer.MyId, ModCommandPrefix + " " + TestChatEventsCmd, ref send);
 
             if(send) // a mod set this to true which is not ok, report...
             {
