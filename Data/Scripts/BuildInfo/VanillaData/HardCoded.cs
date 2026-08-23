@@ -223,6 +223,11 @@ namespace Digi.BuildInfo.VanillaData
                 }
             }
 
+            if(blueprint.IgnoreEfficiencyMultiplier)
+            {
+                return 1f;
+            }
+
             var assemblerDef = defBase as MyAssemblerDefinition;
             if(assemblerDef != null && assemblerDef.IgnoreEfficiencyMultiplier)
             {

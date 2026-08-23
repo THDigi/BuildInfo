@@ -248,7 +248,12 @@ namespace Digi.BuildInfo.Features.Tooltips
                 //materialMultiplierMax = materialMultiplierMin;
             }
 
-            s.Append("Requires:\n");
+            s.Append("Requires");
+
+            if(bpBaseDef.IgnoreEfficiencyMultiplier)
+                s.Append(" (recipe ignores world multiplier)"); // can't do the same based on the production block
+
+            s.Append(":\n");
 
             foreach(MyBlueprintDefinitionBase.Item item in bpBaseDef.Prerequisites)
             {
