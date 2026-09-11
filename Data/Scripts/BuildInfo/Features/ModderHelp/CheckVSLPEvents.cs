@@ -4,13 +4,14 @@ using System.Reflection;
 using System.Text;
 using Digi.BuildInfo.Utilities;
 using Digi.ComponentLib;
+using Sandbox.Definitions;
 using Sandbox.Game;
+using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using VRage.Game;
 using VRage.Game.Components;
 using VRage.Game.ModAPI;
 using VRage.Utils;
-using VRageMath;
 using TypeExtensions = VRage.TypeExtensions; // HACK: some people have ambiguity on this, probably linux or such
 
 // test override+leaking
@@ -35,14 +36,14 @@ namespace Someone.InexistentMod
 namespace Digi.BuildInfo.Features.ModderHelp
 {
     [MySessionComponentDescriptor(MyUpdateOrder.NoUpdate, priority: -10000)] // priority is sort order, ascending
-    class CheckVSLP : MySessionComponentBase
+    class CheckEvents : MySessionComponentBase
     {
         CheckContainer Container = new CheckContainer();
 
         const int TicksUntilChecks = Constants.TicksPerSecond * 3;
-        const string Signature = "CheckVSLP: ";
+        const string Signature = "CheckEvents: ";
 
-        public CheckVSLP()
+        public CheckEvents()
         {
             CreateHooks(Container);
         }
@@ -83,7 +84,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
 
             try
             {
-                CheckEvents();
+                CheckTheEvents();
             }
             catch(Exception e)
             {
@@ -113,7 +114,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
 
         static void CreateHooks(CheckContainer container)
         {
-            Inform("Hooking MyVisualScriptLogicProvider events to detect overrides and leaks...");
+            Inform("Hooking various events to detect overrides and leaks...");
 
             new Check_PlayerConnectRequest(container);
             new Check_PlayerLeftCockpit(container);
@@ -172,6 +173,9 @@ namespace Digi.BuildInfo.Features.ModderHelp
             new Check_ContractAbandoned(container);
             new Check_MatchStateEnding(container);
 
+
+            new Check_OnSpawnGroupGridsCreated(container);
+
             // this is a regular bool field
             container.Ignore.Add("GameIsReady");
         }
@@ -194,7 +198,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
             }
         }
 
-        void CheckEvents()
+        void CheckTheEvents()
         {
             if(Container?.Events == null)
             {
@@ -231,7 +235,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
 
             if(ok)
             {
-                string msg = $"{Signature}Done checking VSLP events, all ok! (preAssigned={preAssigned}; erased={erased}; total events={count})";
+                string msg = $"{Signature}Done checking events, all ok! (preAssigned={preAssigned}; erased={erased}; total events={count})";
                 Inform(msg);
             }
             else
@@ -240,10 +244,10 @@ namespace Digi.BuildInfo.Features.ModderHelp
 
                 string errors = sb.ToString();
 
-                const string KeyWord = "VSLP events";
+                const string KeyWord = "game-events";
 
                 sb.Clear();
-                sb.AppendLine($"A mod is overriding/leaking {KeyWord}! (MyVisualScriptLogicProvider) (preAssigned={preAssigned}; erased={erased}; total events={count})");
+                sb.AppendLine($"A mod is overriding/leaking {KeyWord}! (preAssigned={preAssigned}; erased={erased}; total events={count})");
                 sb.AppendLine("What to do:");
                 sb.AppendLine("- if you can identify the mod(s) below then send all this info to the author.");
                 sb.AppendLine("- if you're the author, fix it by finding all the mentioned events and ensure you're using += to hook and -= to unhook, don't use = on them.");
@@ -262,7 +266,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
                 MyDefinitionErrors.Add(fakeContext, text, TErrorSeverity.Error, writeToLog: false);
 
                 bool hasF11 = BuildInfoMod.Instance.ModderHelpMain.IsF11MenuAccessible;
-                Utils.ShowColoredChatMessage(BuildInfoMod.ModName, $"A mod is overriding/leaking VSLP events! Further instructions in the {(hasF11 ? "F11 menu or " : "")}SE log (search for '{KeyWord}').", FontsHandler.RedSh);
+                Utils.ShowColoredChatMessage(BuildInfoMod.ModName, $"A mod is overriding/leaking events! Further instructions in the {(hasF11 ? "F11 menu or " : "")}SE log (search for '{KeyWord}').", FontsHandler.RedSh);
             }
         }
 
@@ -1515,6 +1519,24 @@ namespace Digi.BuildInfo.Features.ModderHelp
             public override string Check() => CheckEvent(MyVisualScriptLogicProvider.WeaponBlockActivated, DummyCallback);
 
             WeaponBlockActivatedEvent DummyCallback = (a, b, c, d, e, f) => { };
+        }
+
+        class Check_OnSpawnGroupGridsCreated : CheckForEventBase
+        {
+            public Check_OnSpawnGroupGridsCreated(CheckContainer container) : base(container, nameof(MySpawnGroupDefinition), nameof(MySpawnGroupDefinition.OnSpawnGroupGridsCreated))
+            {
+                PreCheck(MySpawnGroupDefinition.OnSpawnGroupGridsCreated);
+                MySpawnGroupDefinition.OnSpawnGroupGridsCreated += DummyCallback;
+            }
+
+            public override void Unhook()
+            {
+                MySpawnGroupDefinition.OnSpawnGroupGridsCreated -= DummyCallback;
+            }
+
+            public override string Check() => CheckEvent(MySpawnGroupDefinition.OnSpawnGroupGridsCreated, DummyCallback);
+
+            Action<List<MyCubeGrid>, MySpawnGroupDefinition, MySpawnGroupDefinition.SpawnGroupPrefab, long> DummyCallback = (a, b, c, d) => { };
         }
         #endregion
     }
