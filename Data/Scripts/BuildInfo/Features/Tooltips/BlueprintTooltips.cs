@@ -515,9 +515,9 @@ namespace Digi.BuildInfo.Features.Tooltips
                 {
                     s.Append("Result item: ").DefinitionName(null, bpBaseDef.Results[0].Id).Append('\n');
 
-                    if(Main.Config.ModderHelpAlerts.Value && def.Context.IsLocal())
+                    if(Main.Config.ModderHelpAlerts.Value && bpBaseDef.Context.IsLocal())
                     {
-                        Main.ModderHelpMain.ModProblem(def, $"Results in an item that does not exist which means it will actually build the first item in definitions.");
+                        Main.ModderHelpMain.ModProblem(bpBaseDef, $"Results in an item that does not exist which means it will actually build the first item in definitions.");
                     }
                 }
             }
