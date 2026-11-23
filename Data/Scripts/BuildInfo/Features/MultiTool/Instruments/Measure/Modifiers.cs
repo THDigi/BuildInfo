@@ -390,7 +390,10 @@ namespace Digi.BuildInfo.Features.MultiTool.Instruments.Measure
                         }
                         else
                         {
-                            Log.Error("Wrong angle?!? at snapAngle only");
+                            // one case is when both start and end are in the exact same position
+                            //Log.Error("Wrong angle?!? at snapAngle only");
+                            SnapAngle = "angle 0°";
+                            Measure.Aim.WorldPosition = otherPos;
                         }
                     }
                     else
