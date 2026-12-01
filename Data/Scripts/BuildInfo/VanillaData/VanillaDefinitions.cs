@@ -323,7 +323,7 @@ namespace Digi.BuildInfo.VanillaData
                 subtypes.Add(subtype);
             }
 
-            int headerSize = "Version: v0.000\r\n".Length + "Total: 9999\r\n".Length;
+            int headerSize = "Version: v0.000\r\n".Length + "Total: 000000\r\n".Length;
             int initialCapacity = headerSize + characters + 2;
             StringBuilder sb = new StringBuilder(MathHelper.GetNearestBiggerPowerOfTwo(initialCapacity));
 

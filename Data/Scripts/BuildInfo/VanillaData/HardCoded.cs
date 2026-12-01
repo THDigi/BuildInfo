@@ -88,6 +88,8 @@ namespace Digi.BuildInfo.VanillaData
         static void DefinePhysicsLayers()
         {
             AddLayer("Unknown", 0);
+            AddLayer("BotCharacterCollisionLayer", 2); // added v210
+            AddLayer("BotSoftCharacterCollisionLayer", 3); // added v210
             AddLayer("OpenableSubpartLayer", 4);
             AddLayer("StaticGridsSearchCollisionLayer", 5);
             AddLayer("TargetDummyLayer", 6);
