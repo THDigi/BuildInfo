@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using Digi.BuildInfo.Features;
 using Digi.BuildInfo.Features.Config;
@@ -1358,6 +1359,41 @@ namespace Digi.BuildInfo.Utilities
             MyObjectBuilder_Checkpoint.ModItem modItem = context.ModItem;
             if(modItem.Name != null && modItem.PublishedFileId > 0)
                 s.Color(tg.COLOR_UNIMPORTANT).Append(" (").Append(modItem.PublishedServiceName).Append(":").Append(modItem.PublishedFileId).Append(")");
+
+            return s;
+        }
+
+        public static StringBuilder SBCFile(this StringBuilder s, MyModContext context)
+        {
+            TextGeneration tg = BuildInfoMod.Instance.TextGeneration;
+
+            string file = context?.CurrentFile;
+            if(file != null)
+            {
+                file = Path.GetFullPath(file); // consistent slashes
+
+                int dataFolderIdx = file.IndexOf("\\data\\", StringComparison.OrdinalIgnoreCase);
+                int skip = "\\data\\".Length;
+
+                if(dataFolderIdx == -1)
+                {
+                    dataFolderIdx = file.IndexOf("data", StringComparison.OrdinalIgnoreCase);
+                    skip = "data\\".Length;
+                }
+
+                if(dataFolderIdx == -1)
+                {
+                    Log.Error($"What the heck is this path that has no Data folder: {file}", "Unparsable path, please report SE log to buildinfo author.");
+                }
+                else
+                {
+                    file = file.Substring(dataFolderIdx + skip);
+                }
+            }
+            else
+                file = "(unknown)";
+
+            s.Append(file);
 
             return s;
         }

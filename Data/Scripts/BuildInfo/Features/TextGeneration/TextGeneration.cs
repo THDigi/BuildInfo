@@ -1169,9 +1169,11 @@ namespace Digi.BuildInfo.Features
                 string typeIdString = def.Id.TypeId.ToString();
                 AddLine().Color(COLOR_INTERNAL).Label("Id").ResetFormatting().Append(typeIdString, obPrefixLen, (typeIdString.Length - obPrefixLen)).Append("/").Append(def.Id.SubtypeName);
 
-                StringBuilder tooltip = CreateTooltip(() => CopyDefIdToClipboard(def.Id), coveringLines: 2);
+                StringBuilder tooltip = CreateTooltip(() => CopyDefIdToClipboard(def.Id), coveringLines: 3);
 
                 AddLine().Color(COLOR_INTERNAL).Label("BlockPairName").ResetFormatting().Append(def.BlockPairName);
+
+                AddLine().Color(COLOR_INTERNAL).Label("File").ResetFormatting().SBCFile(def.Context);
 
                 if(tooltip != null)
                 {
@@ -1935,9 +1937,13 @@ namespace Digi.BuildInfo.Features
                 StringBuilder line = AddLine().Color(COLOR_INTERNAL).Label("Id").Color(COLOR_NORMAL)
                     .Append(typeIdString, obPrefixLen, (typeIdString.Length - obPrefixLen)).Append("/").Append(def.Id.SubtypeName);
 
-                StringBuilder tooltip = CreateTooltip(() => CopyDefIdToClipboard(def.Id), coveringLines: 3);
+                StringBuilder tooltip = CreateTooltip(() => CopyDefIdToClipboard(def.Id), coveringLines: 4);
 
                 line = AddLine().Color(COLOR_INTERNAL).Label("Pair").Color(COLOR_NORMAL).Append(def.BlockPairName);
+
+                line = AddLine();
+                line.Color(COLOR_INTERNAL).Label("File").ResetFormatting().SBCFile(def.Context);
+
                 line = AddLine();
 
                 Vector3 offset = def.ModelOffset;
