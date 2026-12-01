@@ -521,13 +521,18 @@ namespace Digi.BuildInfo.Utilities
             Constants constants = BuildInfoMod.Instance.Constants;
             ResourceGroupData data;
 
-            if(groupId != MyStringHash.NullOrEmpty && constants.ResourceGroupPriority.TryGetValue(groupId, out data))
+            if(groupId != MyStringHash.NullOrEmpty)
             {
-                s.Append(data.Priority).Append("/").Append(data.Def.IsSource ? constants.ResourceSourceGroups : constants.ResourceSinkGroups).Append(" (").Append(groupId.String).Append(")");
+                s.Append("Last (Undefined)");
+            }
+            else if(constants.ResourceGroupPriority.TryGetValue(groupId, out data))
+            {
+                int max = data.Def.IsSource ? constants.ResourceSourceGroups : constants.ResourceSinkGroups;
+                s.Append(data.Priority).Append("/").Append(max).Append(" (").Append(groupId.String).Append(")");
             }
             else
             {
-                s.Append("last (Undefined)");
+                s.Append("<color=red>(missing)<reset>");
             }
 
             return s;
