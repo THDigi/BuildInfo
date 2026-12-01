@@ -51,7 +51,7 @@ namespace Digi.BuildInfo.Features.Config
         public BoolSetting SpectatorControlInfo;
 
         public BoolSetting BackpackBarOverride;
-        public BoolSetting HealthOverride;
+        public BoolSetting FoodOverride;
         public EnumSetting<MassFormat> MassOverride;
         public BoolSetting CockpitBuildHideRightHud;
 
@@ -435,8 +435,10 @@ namespace Digi.BuildInfo.Features.Config
                 "When in a seat, it shows the filled ratio of ship's Cargo Containers.",
                 $"If a group named {BackpackBarStat.GroupName} exists, the bar will show filled ratio of all blocks there (regardless of type).");
 
-            HealthOverride = new BoolSetting(Handler, "HUD: Health stat override", true,
-                "Shows actual health instead of percentage. It also tries to maintain the number within 4 characters width by using k suffix if it makes it shorter.");
+            FoodOverride = new BoolSetting(Handler, "HUD: Food stat override", true,
+                "Shows actual food fill level instead of percentage." +
+                "Defaults to the previous value of \"HUD: Health stat override\" which was removed because health bar now shows hit points in vanilla.");
+            FoodOverride.AddCompatibilityNames("HUD: Health stat override"); // I know, different setting, it's intentional to inherit its playerside value.
 
             MassOverride = new EnumSetting<MassFormat>(Handler, "HUD: Mass stat override", MassFormat.CustomKg,
                 "Changes the ship mass format on the HUD.");

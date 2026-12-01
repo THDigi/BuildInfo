@@ -203,7 +203,7 @@ namespace Digi.BuildInfo.Features.ConfigMenu
             SimpleToggle(Category_HUD, null, Main.Config.TurretHUD);
             SimpleToggle(Category_HUD, null, Main.Config.HudFontOverride);
             SimpleToggle(Category_HUD, null, Main.Config.BackpackBarOverride);
-            SimpleToggle(Category_HUD, null, Main.Config.HealthOverride);
+            SimpleToggle(Category_HUD, null, Main.Config.FoodOverride);
             SimpleEnumCycle(Category_HUD, null, Main.Config.MassOverride);
             SimpleToggle(Category_HUD, null, Main.Config.CockpitBuildHideRightHud);
             AddSpacer(Category_HUD);
