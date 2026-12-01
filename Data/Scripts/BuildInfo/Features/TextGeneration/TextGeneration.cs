@@ -2440,8 +2440,12 @@ namespace Digi.BuildInfo.Features
                     line.Separator().Color(grindTime > weldTime ? COLOR_WARNING : COLOR_NORMAL).Label("Grind").TimeFormat(grindTime).Color(COLOR_UNIMPORTANT).OptionalMultiplier(grindMul).ResetFormatting();
                 }
 
+                if(!def.Repairable)
+                    line.Separator().Color(COLOR_BAD).Append("Non-serviceable").ResetFormatting();
+
                 SimpleTooltip("Weld and grind times are for lowest tier tools and non-enemy blocks."
-                           + $"\nFor blocks owned by enemies, grind speed is multiplied by {MyAPIGateway.Session.HackSpeedMultiplier:0.##} until blue hack line.");
+                           + $"\nFor blocks owned by enemies, grind speed is multiplied by {MyAPIGateway.Session.HackSpeedMultiplier:0.##} until blue hack line." +
+                           $"\n'Non-serviceable' means the block is skipped by the repair service offered by Service Terminal blocks.");
             }
 
             if(Main.Config.PlaceInfo.IsSet(PlaceInfoFlags.Line2))
