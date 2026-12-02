@@ -5,7 +5,7 @@ using Digi.Input;
 using Sandbox.Common.ObjectBuilders;
 using Sandbox.Common.ObjectBuilders.Definitions;
 using Sandbox.Definitions;
-using Sandbox.Game;
+using VRage;
 using VRage.Collections;
 using VRage.Game;
 using VRage.Game.Definitions.SessionComponents;
@@ -232,6 +232,14 @@ namespace Digi.BuildInfo
 
         public static string CurrencyShortName { get; private set; } = "SC";
 
+        /// <summary>
+        /// Always plural!
+        /// </summary>
+        public static string CurrencyName { get; private set; } = "Space Credits";
+
+        public static MyDefinitionId CurrencyPhysicalItemId { get; private set; } = MyDefinitionId.Parse("PhysicalObject/SpaceCredit");
+        public static MyPhysicalItemDefinition CurrencyPhysicalItem { get; private set; } = null;
+
         public Constants(BuildInfoMod main) : base(main)
         {
             ComputeResourceGroups();
@@ -255,8 +263,14 @@ namespace Digi.BuildInfo
             var bankingDef = MyDefinitionManager.Static.GetDefinition(bankingId) as MyBankingSystemDefinition;
             if(bankingDef != null)
             {
-                CurrencyShortName = bankingDef.CurrencyShortName.String;
-                Log.Info($"Found banking system definition, currency name: '{bankingDef.CurrencyFullName}', short name: '{bankingDef.CurrencyShortName}'");
+                CurrencyShortName = MyTexts.GetString(bankingDef.CurrencyShortName);
+                CurrencyName = MyTexts.GetString(bankingDef.CurrencyFullName);
+                CurrencyPhysicalItemId = bankingDef.PhysicalItemId;
+                CurrencyPhysicalItem = MyDefinitionManager.Static.GetPhysicalItemDefinition(CurrencyPhysicalItemId);
+                if(CurrencyPhysicalItem == null)
+                    Log.Error($"BankingDefinition defines a physical item that does not exist: {CurrencyPhysicalItemId}");
+
+                Log.Info($"Found banking system definition, currency name: '{CurrencyName}', short name: '{CurrencyShortName}'; physicalItem: {CurrencyPhysicalItemId}");
             }
             else
             {

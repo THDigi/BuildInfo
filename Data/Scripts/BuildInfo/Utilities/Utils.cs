@@ -942,7 +942,7 @@ namespace Digi.BuildInfo.Utilities
         /// Get entity component of specified <typeparamref name="TDef"/> type (inhereting <see cref="MyComponentDefinitionBase"/>) from given definitionId.
         /// <para>NOTE: If given, <paramref name="componentObType"/> must be MyObjectBuilder_TheTypeHere, without Definition suffix!</para>
         /// </summary>
-        public static TDef GetEntityComponentFromDef<TDef>(MyDefinitionId defId, MyObjectBuilderType? componentObType = null) where TDef : MyComponentDefinitionBase
+        public static TDef GetEntityComponentFromDef<TDef>(MyDefinitionId defId, MyObjectBuilderType? componentObType = null) where TDef : class
         {
             MyContainerDefinition containerDef;
             if(MyDefinitionManager.Static.TryGetContainerDefinition(defId.TypeId, defId.SubtypeId, out containerDef) && containerDef.DefaultComponents != null)
