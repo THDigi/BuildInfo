@@ -248,6 +248,7 @@ namespace Digi.BuildInfo
 
         public override void RegisterComponent()
         {
+            Hardcoded.BeforeStart();
             GetBankingInfo();
         }
 

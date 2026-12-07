@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Digi.BuildInfo.Utilities;
 using Sandbox.Common.ObjectBuilders;
 using Sandbox.Common.ObjectBuilders.Definitions;
@@ -58,6 +59,11 @@ namespace Digi.BuildInfo.VanillaData
         public static void LoadData()
         {
             DefinePhysicsLayers();
+        }
+
+        public static void BeforeStart()
+        {
+            GameDefinition = GetGameDefinition();
         }
 
         public static void Unload()
@@ -171,6 +177,245 @@ namespace Digi.BuildInfo.VanillaData
 
         public const int MaxVoxelMaterialsVisual = 128; // Shaders\Common.hlsli does #define MAX_VOXEL_MATERIALS 128 and other places inherently limit it to this too
         public const int MaxVoxelMaterialsAbsolute = 256; // would crash the game from MyDefinitionManager.InitVoxelMaterials()
+
+        public struct GroupReturn
+        {
+            public MyStringHash Group;
+
+            /// <summary>
+            /// False if the block isn't known to have a sink/source comp (we're reading from definitions, script changes to realtime blocks cannot be included)
+            /// </summary>
+            public bool IsValid;
+
+            /// <summary>
+            /// The given group was given via hardcoding means
+            /// </summary>
+            public bool IsHardcoded;
+
+            /// <summary>
+            /// For the special case where we know it has one but we can't get it because of the whitelist...
+            /// </summary>
+            public bool IsUnknown;
+
+            public static GroupReturn Hardcoded(string hardcodedGroup)
+            {
+                return new GroupReturn()
+                {
+                    Group = MyStringHash.GetOrCompute(hardcodedGroup),
+                    IsValid = true,
+                    IsHardcoded = true,
+                };
+            }
+        }
+
+        public static GroupReturn GetSinkGroup(MyCubeBlockDefinition def)
+        {
+            // first, the hardcoded data (last checked SE v208)
+
+            // only exact types, no inheriting
+            if(def.Id.TypeId == typeof(MyObjectBuilder_Cockpit))
+                return GroupReturn.Hardcoded("Utility");
+
+            if(def.Id.TypeId == typeof(MyObjectBuilder_Thrust))
+                return GroupReturn.Hardcoded("Thrust"); // GameSystems.MyEntityThrustComponent hardcodes it, the MyThrustDefinition.ResourceSinkGroup is ignored
+
+            if(def.Id.TypeId == typeof(MyObjectBuilder_ExhaustBlock))
+                return GroupReturn.Hardcoded("Utility");
+
+            // MyShipToolBase's Init() does this and is inherited by these two only
+            if(def.Id.TypeId == typeof(MyObjectBuilder_ShipWelder)
+            || def.Id.TypeId == typeof(MyObjectBuilder_ShipGrinder))
+                return GroupReturn.Hardcoded("Defense");
+
+            // as done in the game code too, definition xsitype is optional and falls back to these values
+            if(def.Id.TypeId == typeof(MyObjectBuilder_MedicalRoom) && !(def is MyMedicalRoomDefinition))
+                return GroupReturn.Hardcoded("Utility");
+
+            if(def.Id.TypeId == typeof(MyObjectBuilder_Door) && !(def is MyDoorDefinition))
+                return GroupReturn.Hardcoded("Doors");
+
+            // it also relies on inventory being null on Init(), but from testing it's a non-issue even with inventory EC.
+            if((def.Id.TypeId == typeof(MyObjectBuilder_SmallMissileLauncher) || def.Id.TypeId == typeof(MyObjectBuilder_SmallMissileLauncherReload)) && !(def is MyWeaponBlockDefinition))
+                return GroupReturn.Hardcoded("Defense");
+
+            // TODO: which has priority for which sink group is used, block class or EC?
+            MyContainerDefinition containerDef;
+            if(MyDefinitionManager.Static.TryGetContainerDefinition(def.Id.TypeId, def.Id.SubtypeId, out containerDef) && containerDef.DefaultComponents != null)
+            {
+                foreach(MyContainerDefinition.DefaultComponent compPointer in containerDef.DefaultComponents)
+                {
+                    MyComponentDefinitionBase compDefBase;
+                    if(!MyDefinitionManager.Static.TryGetComponentDefinition(compPointer.BuilderType, compPointer.SubtypeId.GetValueOrDefault(def.Id.SubtypeId), out compDefBase))
+                        continue;
+
+                    var sinkComp = compDefBase as MyResourceSinkComponentDefinition;
+                    if(sinkComp != null)
+                    {
+                        return new GroupReturn()
+                        {
+                            Group = MyStringHash.GetOrCompute(sinkComp.ResourceSinkGroup),
+                            IsValid = true,
+                        };
+                    }
+
+                    // HACK: MyAiBlockPowerComponentDefinition is not whitelisted but it writes to GetObjectBuilder()
+                    //var aiComp = compDefBase as MyAiBlockPowerComponentDefinition;
+                    string compType = compDefBase.GetType().Name;
+                    if(compType == "MyAiBlockPowerComponentDefinition")
+                    {
+                        var ob = (MyObjectBuilder_AiBlockPowerComponentDefinition)compDefBase.GetObjectBuilder();
+                        return new GroupReturn()
+                        {
+                            Group = MyStringHash.GetOrCompute(ob.ResourceSinkGroup),
+                            IsValid = true,
+                        };
+                    }
+
+                    switch(compType)
+                    {
+                        // not whitelisted and they're not implementing GetObjectBuilder() properly so can't use that either
+                        case "MyResourceStorageComponentDefinition":
+                        case "MyFarmPlotLogicDefinition":
+                        case "MySolarFoodGeneratorDefinition":
+                        {
+                            return new GroupReturn()
+                            {
+                                Group = MyStringHash.NullOrEmpty,
+                                IsValid = true,
+                                IsUnknown = true,
+                            };
+                        }
+                    }
+                }
+            }
+
+            MyStringHash group = MyStringHash.NullOrEmpty;
+            bool foundGroup = GetDefField<MySafeZoneBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyAdvancedDoorDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyAirtightDoorGenericDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyAirVentDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyBatteryBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyBeaconDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyBroadcastControllerDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyButtonPanelDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyCameraBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyConveyorSorterDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyCryoChamberDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyDoorDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyEmotionControllerBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyEventControllerBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyFlightMovementBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyGasFueledPowerProducerDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyGravityGeneratorBaseDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyGyroDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyJumpDriveDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyLaserAntennaDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyLCDPanelsBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyLightingBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyMedicalRoomDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyMotorStatorDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyOreDetectorDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyOxygenFarmDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyParachuteDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyPistonBaseDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyPoweredCargoContainerDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyProductionBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyProgrammableBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyProjectorDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyRadioAntennaDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyRemoteControlDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MySearchlightDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MySensorBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyShipDrillDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MySoundBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyTextPanelDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           // thruster is hardcoded for some reason
+                           // || GetDefField<MyThrustDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyTimerBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyTransponderBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyTurretControlBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyVirtualMassDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group)
+                           || GetDefField<MyWeaponBlockDefinition>(def, (casted) => casted.ResourceSinkGroup, ref group);
+
+            return new GroupReturn()
+            {
+                Group = group,
+                IsValid = foundGroup,
+            };
+        }
+
+        public static GroupReturn GetSourceGroup(MyCubeBlockDefinition def)
+        {
+            // no blocks have hardcoded source groups \o/
+
+            // TODO: which has priority for which source group is used, block class or EC?
+            MyContainerDefinition containerDef;
+            if(MyDefinitionManager.Static.TryGetContainerDefinition(def.Id.TypeId, def.Id.SubtypeId, out containerDef) && containerDef.DefaultComponents != null)
+            {
+                foreach(MyContainerDefinition.DefaultComponent compPointer in containerDef.DefaultComponents)
+                {
+                    MyComponentDefinitionBase compDefBase;
+                    if(!MyDefinitionManager.Static.TryGetComponentDefinition(compPointer.BuilderType, compPointer.SubtypeId.GetValueOrDefault(def.Id.SubtypeId), out compDefBase))
+                        continue;
+
+                    // not whitelisted :/
+                    //var storageComp = compDefBase as MyResourceStorageComponentDefinition;
+                    //if(storageComp != null)
+                    //{
+                    //    return MyStringHash.GetOrCompute(storageComp.ResourceSourceGroup);
+                    //}
+
+                    string compType = compDefBase.GetType().Name;
+                    if(compType == "MyResourceStorageComponentDefinition")
+                    {
+                        return new GroupReturn()
+                        {
+                            Group = MyStringHash.NullOrEmpty,
+                            IsValid = true,
+                            IsUnknown = true,
+                        };
+                    }
+                }
+            }
+
+            MyStringHash group = MyStringHash.NullOrEmpty;
+
+            bool foundGroup = GetDefField<MyAirVentDefinition>(def, (casted) => casted.ResourceSourceGroup, ref group)
+                           || GetDefField<MyGasTankDefinition>(def, (casted) => casted.ResourceSourceGroup, ref group)
+                           || GetDefField<MyOxygenFarmDefinition>(def, (casted) => casted.ResourceSourceGroup, ref group)
+                           || GetDefField<MyOxygenGeneratorDefinition>(def, (casted) => casted.ResourceSourceGroup, ref group)
+                           || GetDefField<MyPowerProducerDefinition>(def, (casted) => casted.ResourceSourceGroup, ref group);
+
+            return new GroupReturn()
+            {
+                Group = group,
+                IsValid = foundGroup,
+            };
+        }
+
+        static bool GetDefField<TDef>(MyCubeBlockDefinition def, Func<TDef, MyStringHash> getter, ref MyStringHash group) where TDef : MyCubeBlockDefinition
+        {
+            var casted = def as TDef;
+            if(casted != null)
+            {
+                group = getter.Invoke(casted);
+                return true;
+            }
+            return false;
+        }
+
+        static bool GetDefField<TDef>(MyCubeBlockDefinition def, Func<TDef, string> getter, ref MyStringHash group) where TDef : MyCubeBlockDefinition
+        {
+            var casted = def as TDef;
+            if(casted != null)
+            {
+                group = MyStringHash.GetOrCompute(getter.Invoke(casted));
+                return true;
+            }
+            return false;
+        }
+
+
 
         // from MyGridEmissiveSystem.Init()
         public const float EmissiveBlocks_PowerReqPerGrid = 1e-06f;
@@ -489,20 +734,30 @@ namespace Digi.BuildInfo.VanillaData
             //typeof(MyObjectBuilder_SmallGatlingGun), // MySmallGatlingGun.CanShoot()
         };
 
-        public static MyGameDefinition GameDefinition = GetGameDefinition();
+        public static MyGameDefinition GameDefinition;
 
-        // from MySession.LoadGameDefinition()
+        // from MySession.LoadGameDefinition(MyObjectBuilder_Checkpoint)
         static MyGameDefinition GetGameDefinition()
         {
-            MyDefinitionId? defId = null; // TODO: need to get definition from session... maybe GetCheckpoint() in LoadData().
-            if(!defId.HasValue)
-                defId = MyGameDefinition.Default;
+            // HACK: extremely overkill for just getting an ID... need to keep an eye out for how long this takes on more "loaded" worlds
+            var sw = Stopwatch.StartNew();
+            var checkpoint = MyAPIGateway.Session.GetCheckpoint(string.Empty);
+            sw.Stop();
+            Log.Info($"GetCheckpoint() call took {sw.Elapsed.TotalMilliseconds:0.######}ms");
 
-            MyGameDefinition def = MyDefinitionManager.Static.GetDefinition<MyGameDefinition>(defId.Value);
-            if(def == null)
-                def = MyGameDefinition.DefaultDefinition;
+            if(checkpoint.GameDefinition.IsNull())
+            {
+                var def = MyDefinitionManager.Static.GetDefinition<MyGameDefinition>(MyGameDefinition.Default);
+                return def ?? MyGameDefinition.DefaultDefinition;
+            }
+            else
+            {
+                var def = MyDefinitionManager.Static.GetDefinition<MyGameDefinition>(checkpoint.GameDefinition);
+                if(def == null)
+                    Log.Error($"GameDefinition {checkpoint.GameDefinition} could not be found! This might cause problems...");
 
-            return def;
+                return def;
+            }
         }
 
         // from MyCubeBlock.CalculateStoredExplosiveDamage() and CalculateStoredExplosiveRadius()

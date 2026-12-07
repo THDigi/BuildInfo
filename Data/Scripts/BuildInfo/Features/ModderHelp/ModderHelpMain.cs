@@ -3,24 +3,27 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Xml.Serialization;
 using Digi.BuildInfo.Utilities;
 using Digi.BuildInfo.VanillaData;
 using Digi.ComponentLib;
 using Draygo.API;
+using ParallelTasks;
 using ProtoBuf;
 using Sandbox.Common.ObjectBuilders.Definitions;
 using Sandbox.Definitions;
 using Sandbox.Game;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
-using SpaceEngineers.Game.Definitions.SafeZone;
 using VRage.Collections;
 using VRage.Game;
 using VRage.Game.Definitions;
+using VRage.Game.ObjectBuilders.Definitions;
 using VRage.Game.ObjectBuilders.Definitions.SessionComponents;
 using VRage.Input;
 using VRage.Library.Utils;
+using VRage.ObjectBuilders;
 using VRage.Utils;
 using VRageMath;
 
@@ -90,15 +93,21 @@ namespace Digi.BuildInfo.Features.ModderHelp
 
                 CheckDefinitions();
 
-                CheckModStorageCompDuplicateGUIDs();
+                CheckPirateAntennas();
 
-                CheckLocalModFiles();
+                CheckModStorageComponents();
 
                 MyAPIGateway.Utilities.InvokeOnGameThread(CheckDelayed, $"{Log.ModName}:{nameof(CheckDelayed)}",
                     StartAt: MyAPIGateway.Session.GameplayFrameCounter + Constants.TicksPerSecond * 2);
 
+                MyAPIGateway.Parallel.StartBackground(ReadOriginalGameDefinitionParallel, CheckGameDefinition);
+
                 if(localMods.Count > 0)
+                {
                     MyLog.OnLog += OnLog;
+
+                    MyAPIGateway.Parallel.StartBackground(CheckLocalModFilesParallel);
+                }
 
                 SetUpdateMethods(UpdateFlags.UPDATE_AFTER_SIM, true);
             }
@@ -117,6 +126,21 @@ namespace Digi.BuildInfo.Features.ModderHelp
             Main.GUIMonitor.ScreenAdded -= GUIScreenAdded;
             Main.GUIMonitor.ScreenRemoved -= GUIScreenRemoved;
             Main.GameConfig.FirstSpawn -= FirstSpawn;
+        }
+
+        void CheckPirateAntennas()
+        {
+            foreach(var group in MyDefinitionManager.Static.GetPirateAntennaDefinitions().GroupBy(d => d.Name))
+            {
+                if(group.All(d => d.Context?.IsBaseGame ?? true))
+                    continue; // skip vanilla only
+
+                if(group.Count() > 1)
+                {
+                    SharedProblem($"Duplicated <Name> for pirate antenna: {group.Key}. This means only the last one is used. Definitions:" +
+                        "\n  " + string.Join("\n  ", group.Select(d => $"Subtype: '{d.Id.SubtypeName}' from {d.Context.GetNameAndId()}")));
+                }
+            }
         }
 
         void CheckDelayed()
@@ -174,19 +198,12 @@ namespace Digi.BuildInfo.Features.ModderHelp
             if(hackLayer.Textures.Count > 1)
             {
                 MyDefinitionErrors.Add(def.Context,
-                    $"{CustomMsg}Planet '{def.Id.SubtypeName}' at CloudLayer #{layerNum}: "
-                    + "More than 1 texture, game only uses the first Texture tag! (and gives it _cm and _alphamask suffix to read 2 textures)",
+                    $"{CustomMsg}Planet '{def.Id.SubtypeName}' at CloudLayer #{layerNum} (starts from 1): "
+                    + "More than 1 texture, game only uses the first Texture tag! More details on the SE wiki: https://spaceengineers.wiki.gg/wiki/Modding/Reference/SBC/PlanetGenerator_Definition#CloudLayers",
                     TErrorSeverity.Warning);
             }
 
             string filePath = hackLayer.Textures[0];
-
-            // HACK: depending on definition style it can behave differently:
-            //   <Definition xsi:type="PlanetGeneratorDefinition">:
-            //     it doesn't force mod path to cloudlayer textures and textures can be in game folder too.
-            //   <PlanetGeneratorDefinitions>:
-            //     it adds mod path to cloudlayer textures, can't be referenced in game folder and can result in double-added mod paths if texture exists.
-            // in more words: https://github.com/THDigi/SE-ModScript-Examples/wiki/Hidden-SBC-tags-features#planet-cloudlayers
 
             try
             {
@@ -198,9 +215,8 @@ namespace Digi.BuildInfo.Features.ModderHelp
             {
                 // game is not gonna add an error for this file path so I gotta add one myself
                 MyDefinitionErrors.Add(def.Context,
-                    $"{CustomMsg}Planet '{def.Id.SubtypeName}' at CloudLayer #{layerNum}: Invalid path: '{filePath}'"
-                    + LineSignature + "If the mod path is added twice then the problem is that the texture exists AND using a new planet generator definition style (compare EarthLike and Pertram start/end tags)."
-                    + LineSignature + "Either modify definition to use the old style (recommended) or make it so the <Texture> tag doesn't point to an existing file while also having _cm and _alphamask prefixed ones with same name nearby.",
+                    $"{CustomMsg}Planet '{def.Id.SubtypeName}' at CloudLayer #{layerNum} (starts from 1): Invalid path: '{filePath}'"
+                    + LineSignature + "The SE wiki explains how to properly define cloudlayers: https://spaceengineers.wiki.gg/wiki/Modding/Reference/SBC/PlanetGenerator_Definition#CloudLayers",
                     TErrorSeverity.Error);
 
                 return; // intentionally eating the error
@@ -215,13 +231,13 @@ namespace Digi.BuildInfo.Features.ModderHelp
 
             cloudLayerInfo[pathKey] = new CloudLayerInfo()
             {
-                AppendMessage = $"\n{AppendMsg}You can ignore this game error if the planet looks fine." +
-                                $"\n{LineSignature}If you're the planet's author you can ask on Keen discord how to get rid the fake cloudlayer error.",
+                AppendMessage = $"\n{AppendMsg}The SE wiki explains how to properly define cloudlayers: https://spaceengineers.wiki.gg/wiki/Modding/Reference/SBC/PlanetGenerator_Definition#CloudLayers",
                 SetSeverity = TErrorSeverity.Warning,
             };
 
             // FIXME: same texture used in multiple planets on the same mod collide.
             // this is a problem if those different planets use different definition styles, changing the checks and errors significantly.
+            // --- is this no longer an issue since cloudlayers are handled the same in 208?
 
 #if false
             string pathAlphaMask;
@@ -348,7 +364,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
             return cloudLayerInfo;
         }
 
-        HashSet<string> NotSavedGUIDs = new HashSet<string>();
+        HashSet<string> AlreadyWarnedAboutGuid = new HashSet<string>();
 
         // Only hooked if local mods are present
         void OnLog(MyLogSeverity severity, StringBuilder sb)
@@ -362,7 +378,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
                     string msg = sb.ToString();
                     if(msg.StartsWith(NotSaving))
                     {
-                        // NOTE: must not write to log within this even because of the lock.
+                        // NOTE: must not write to log within this event because of the lock.
 
                         sb.AppendLine($"(Appended by {BuildInfoMod.ModName}) If the above GUID is from your in-progress mod, then you need to add a sbc file for it: https://spaceengineers.wiki.gg/wiki/Modding/Reference/Save_and_Sync#MyModStorageComponent");
 
@@ -372,13 +388,31 @@ namespace Digi.BuildInfo.Features.ModderHelp
                             guid = guid.Substring(0, comma);
                         guid = guid.Trim();
 
-                        if(NotSavedGUIDs.Add(guid)) // was added therefore it wasn't in the list already
+                        bool modHasEmptyEC = false;
+                        foreach(MyModStorageComponentDefinition comp in MyDefinitionManager.Static.GetEntityComponentDefinitions<MyModStorageComponentDefinition>())
                         {
-                            // just in case chat messages ever write to log
+                            if(comp.Context != null && comp.Context.ModId == BuildInfoMod.Instance.Session.ModContext.ModId)
+                            {
+                                if(comp.RegisteredStorageGuids == null || comp.RegisteredStorageGuids.Length == 0)
+                                {
+                                    modHasEmptyEC = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if(AlreadyWarnedAboutGuid.Add(guid)) // was added therefore it wasn't in the list already
+                        {
                             MyAPIGateway.Utilities.InvokeOnGameThread(() =>
                             {
                                 string coloredSender = "GUID not saved";
-                                string chatMsg = guid + " - if this is yours you need a .sbc file to claim it! (Search \"Save and Sync\" on the SE wiki)";
+                                string warn;
+                                if(modHasEmptyEC)
+                                    warn = "and mod has EC but it has 0 GUIDs! Author should re-copy entire structure from the wiki example (Search \"Save and Sync\" on the SE wiki)";
+                                else
+                                    warn = "if this is yours you need a .sbc file to claim it! (Search \"Save and Sync\" on the SE wiki)";
+
+                                string chatMsg = guid + " - " + warn;
 
                                 if(MyAPIGateway.Session.OnlineMode == MyOnlineModeEnum.OFFLINE)
                                     MyVisualScriptLogicProvider.SendChatMessageColored(chatMsg, Color.Red, coloredSender);
@@ -395,22 +429,26 @@ namespace Digi.BuildInfo.Features.ModderHelp
             }
         }
 
-        void CheckModStorageCompDuplicateGUIDs()
+        void CheckModStorageComponents()
         {
             Dictionary<Guid, List<MyModContext>> parsed = new Dictionary<Guid, List<MyModContext>>();
             bool hasDuplicates = false;
 
             foreach(MyModStorageComponentDefinition comp in MyDefinitionManager.Static.GetEntityComponentDefinitions<MyModStorageComponentDefinition>())
             {
-                if(comp.RegisteredStorageGuids == null)
-                    continue;
-
-                foreach(var guid in comp.RegisteredStorageGuids)
+                if(comp.RegisteredStorageGuids == null || comp.RegisteredStorageGuids.Length == 0)
                 {
-                    var list = parsed.GetValueOrNew(guid);
-                    list.Add(comp.Context);
+                    ModProblem(comp.Context, $"ModStorageComponent has zero registered IDs, double-check your syntax (especially letter case) with the example from: https://spaceengineers.wiki.gg/wiki/Modding/Reference/Programming/Save_and_Sync#MyModStorageComponent", shownForPublishedMods: true);
+                }
+                else
+                {
+                    foreach(var guid in comp.RegisteredStorageGuids)
+                    {
+                        var list = parsed.GetValueOrNew(guid);
+                        list.Add(comp.Context);
 
-                    hasDuplicates |= (list.Count > 1);
+                        hasDuplicates |= (list.Count > 1);
+                    }
                 }
             }
 
@@ -443,7 +481,6 @@ namespace Digi.BuildInfo.Features.ModderHelp
         void CheckErrors(HashSet<string> localMods, bool f11MenuAccessible)
         {
             Dictionary<string, CloudLayerInfo> cloudLayerInfo = null;
-
             if(f11MenuAccessible)
                 cloudLayerInfo = GrabCloudLayers();
 
@@ -798,7 +835,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
         /// <summary>
         /// Find .sbc files that are not lower case ".sbc", making the game not load them.
         /// </summary>
-        void CheckLocalModFiles()
+        void CheckLocalModFilesParallel()
         {
             foreach(MyObjectBuilder_Checkpoint.ModItem modItem in MyAPIGateway.Session.Mods)
             {
@@ -879,7 +916,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
                     continue;
 
                 if(comp.Id.SubtypeName == "YourModNameHere")
-                    ModProblem(comp, "This subtype should really be changed!");
+                    ModProblem(comp, "This subtype should really be changed!", shownForPublishedMods: true);
             }
 
             if(BuildInfoMod.IsDevMod)
@@ -893,7 +930,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
                 {
                     // HACK: the generated LCD texture defs by the game have null Context
                     if(!(def is MyLCDTextureDefinition))
-                        ModHint(def.Context, $"'{GetDefId(def)}' has null Context, a script probably set it like this?");
+                        ModHint(def.Context, $"'{GetDefId(def)}' has null Context, a script probably set it like this?", shownForPublishedMods: true);
                     continue;
                 }
 
@@ -927,20 +964,6 @@ namespace Digi.BuildInfo.Features.ModderHelp
                         {
                             ReportBlockPairError(blockDef);
                         }
-                    }
-                    #endregion
-
-                    #region Check lack of overlay texture which can crash
-                    // cryo and searchlight do not crash if lacking overlay
-                    {
-                        var turretDef = blockDef as MyLargeTurretBaseDefinition;
-                        if(turretDef != null)
-                            turretDef.OverlayTexture = CheckOverlayFile(def, turretDef.OverlayTexture, nameof(turretDef.OverlayTexture));
-                    }
-                    {
-                        var camDef = blockDef as MyCameraBlockDefinition;
-                        if(camDef != null)
-                            camDef.OverlayTexture = CheckOverlayFile(def, camDef.OverlayTexture, nameof(camDef.OverlayTexture));
                     }
                     #endregion
                 }
@@ -1057,53 +1080,19 @@ namespace Digi.BuildInfo.Features.ModderHelp
                     //               + "\nRecommended to set it properly, similar to SubtypeId but without the grid size prefix/suffix if any.");
                     //}
 
-                    // HACK: hardcoded definitions that have ResourceSinkGroup
-                    // last generated from SE v1.205.024
-                    if(def is MySafeZoneBlockDefinition) CheckResourceGroup(def, ((MySafeZoneBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyAdvancedDoorDefinition) CheckResourceGroup(def, ((MyAdvancedDoorDefinition)def).ResourceSinkGroup);
-                    if(def is MyAirtightDoorGenericDefinition) CheckResourceGroup(def, ((MyAirtightDoorGenericDefinition)def).ResourceSinkGroup);
-                    if(def is MyAirVentDefinition) CheckResourceGroup(def, ((MyAirVentDefinition)def).ResourceSinkGroup);
-                    if(def is MyBatteryBlockDefinition) CheckResourceGroup(def, ((MyBatteryBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyBeaconDefinition) CheckResourceGroup(def, ((MyBeaconDefinition)def).ResourceSinkGroup);
-                    if(def is MyBroadcastControllerDefinition) CheckResourceGroup(def, ((MyBroadcastControllerDefinition)def).ResourceSinkGroup);
-                    if(def is MyButtonPanelDefinition) CheckResourceGroup(def, ((MyButtonPanelDefinition)def).ResourceSinkGroup);
-                    if(def is MyCameraBlockDefinition) CheckResourceGroup(def, ((MyCameraBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyConveyorSorterDefinition) CheckResourceGroup(def, ((MyConveyorSorterDefinition)def).ResourceSinkGroup);
-                    if(def is MyCryoChamberDefinition) CheckResourceGroup(def, ((MyCryoChamberDefinition)def).ResourceSinkGroup);
-                    if(def is MyDoorDefinition) CheckResourceGroup(def, ((MyDoorDefinition)def).ResourceSinkGroup);
-                    if(def is MyEmotionControllerBlockDefinition) CheckResourceGroup(def, ((MyEmotionControllerBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyEventControllerBlockDefinition) CheckResourceGroup(def, ((MyEventControllerBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyFlightMovementBlockDefinition) CheckResourceGroup(def, ((MyFlightMovementBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyGasFueledPowerProducerDefinition) CheckResourceGroup(def, ((MyGasFueledPowerProducerDefinition)def).ResourceSinkGroup);
-                    if(def is MyGravityGeneratorBaseDefinition) CheckResourceGroup(def, ((MyGravityGeneratorBaseDefinition)def).ResourceSinkGroup);
-                    if(def is MyGyroDefinition) CheckResourceGroup(def, ((MyGyroDefinition)def).ResourceSinkGroup);
-                    if(def is MyJumpDriveDefinition) CheckResourceGroup(def, ((MyJumpDriveDefinition)def).ResourceSinkGroup);
-                    if(def is MyLaserAntennaDefinition) CheckResourceGroup(def, ((MyLaserAntennaDefinition)def).ResourceSinkGroup);
-                    if(def is MyLCDPanelsBlockDefinition) CheckResourceGroup(def, ((MyLCDPanelsBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyLightingBlockDefinition) CheckResourceGroup(def, ((MyLightingBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyMedicalRoomDefinition) CheckResourceGroup(def, ((MyMedicalRoomDefinition)def).ResourceSinkGroup);
-                    if(def is MyMotorStatorDefinition) CheckResourceGroup(def, ((MyMotorStatorDefinition)def).ResourceSinkGroup);
-                    if(def is MyOreDetectorDefinition) CheckResourceGroup(def, ((MyOreDetectorDefinition)def).ResourceSinkGroup);
-                    if(def is MyOxygenFarmDefinition) CheckResourceGroup(def, ((MyOxygenFarmDefinition)def).ResourceSinkGroup);
-                    if(def is MyParachuteDefinition) CheckResourceGroup(def, ((MyParachuteDefinition)def).ResourceSinkGroup);
-                    if(def is MyPistonBaseDefinition) CheckResourceGroup(def, ((MyPistonBaseDefinition)def).ResourceSinkGroup);
-                    if(def is MyPoweredCargoContainerDefinition) CheckResourceGroup(def, ((MyPoweredCargoContainerDefinition)def).ResourceSinkGroup);
-                    if(def is MyProductionBlockDefinition) CheckResourceGroup(def, ((MyProductionBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyProgrammableBlockDefinition) CheckResourceGroup(def, ((MyProgrammableBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyProjectorDefinition) CheckResourceGroup(def, ((MyProjectorDefinition)def).ResourceSinkGroup);
-                    if(def is MyRadioAntennaDefinition) CheckResourceGroup(def, ((MyRadioAntennaDefinition)def).ResourceSinkGroup);
-                    if(def is MyRemoteControlDefinition) CheckResourceGroup(def, ((MyRemoteControlDefinition)def).ResourceSinkGroup);
-                    if(def is MySearchlightDefinition) CheckResourceGroup(def, ((MySearchlightDefinition)def).ResourceSinkGroup);
-                    if(def is MySensorBlockDefinition) CheckResourceGroup(def, ((MySensorBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyShipDrillDefinition) CheckResourceGroup(def, ((MyShipDrillDefinition)def).ResourceSinkGroup);
-                    if(def is MySoundBlockDefinition) CheckResourceGroup(def, ((MySoundBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyTextPanelDefinition) CheckResourceGroup(def, ((MyTextPanelDefinition)def).ResourceSinkGroup);
-                    if(def is MyThrustDefinition) CheckResourceGroup(def, ((MyThrustDefinition)def).ResourceSinkGroup);
-                    if(def is MyTimerBlockDefinition) CheckResourceGroup(def, ((MyTimerBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyTransponderBlockDefinition) CheckResourceGroup(def, ((MyTransponderBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyTurretControlBlockDefinition) CheckResourceGroup(def, ((MyTurretControlBlockDefinition)def).ResourceSinkGroup);
-                    if(def is MyVirtualMassDefinition) CheckResourceGroup(def, ((MyVirtualMassDefinition)def).ResourceSinkGroup);
-                    if(def is MyWeaponBlockDefinition) CheckResourceGroup(def, ((MyWeaponBlockDefinition)def).ResourceSinkGroup);
+                    Hardcoded.GroupReturn groupInfo = Hardcoded.GetSinkGroup(blockDef);
+                    if(groupInfo.IsValid)
+                    {
+                        if(groupInfo.Group != MyStringHash.NullOrEmpty) // NullOrEmpty is a valid value, anything else we need to check if it exists
+                            CheckResourceGroup(blockDef, groupInfo.Group, "ResourceSinkGroup");
+                    }
+
+                    groupInfo = Hardcoded.GetSourceGroup(blockDef);
+                    if(groupInfo.IsValid)
+                    {
+                        if(groupInfo.Group != MyStringHash.NullOrEmpty) // NullOrEmpty is a valid value, anything else we need to check if it exists
+                            CheckResourceGroup(blockDef, groupInfo.Group, "ResourceSourceGroup");
+                    }
 
                     if(blockDef.IsAirTight == null)
                     {
@@ -1187,22 +1176,59 @@ namespace Digi.BuildInfo.Features.ModderHelp
                     continue;
                 }
 
+                #region Check entity's container or container itself
+                MyContainerDefinition containerDef = def as MyContainerDefinition;
+                if(containerDef != null)
+                {
+                    foreach(MyContainerDefinition.DefaultComponent compPointer in containerDef.DefaultComponents)
+                    {
+                        var typeId = compPointer.BuilderType;
+                        var subtypeId = compPointer.SubtypeId.GetValueOrDefault(def.Id.SubtypeId);
+                        MyComponentDefinitionBase compDefBase;
+                        if(!MyDefinitionManager.Static.TryGetComponentDefinition(typeId, subtypeId, out compDefBase))
+                        {
+                            ModProblem(containerDef, $"References an entity component that cannot be found: '{typeId}/{subtypeId}'.");
+                        }
+                    }
+                    continue;
+                }
+
                 MyComponentDefinitionBase compDef = def as MyComponentDefinitionBase;
                 if(compDef != null)
                 {
-                    // last generated from SE v1.205.024
-
-                    //if(def is MyAiBlockPowerComponentDefinition) CheckResourceGroup(def, ((MyAiBlockPowerComponentDefinition)def).ResourceSinkGroup);
-
                     // HACK: MyAiBlockPowerComponentDefinition is not whitelisted
                     if(compDef.GetType().Name == "MyAiBlockPowerComponentDefinition")
                     {
                         var ob = (MyObjectBuilder_AiBlockPowerComponentDefinition)compDef.GetObjectBuilder();
-                        CheckResourceGroup(compDef, ob.ResourceSinkGroup);
+                        CheckResourceGroup(compDef, MyStringHash.GetOrCompute(ob.ResourceSinkGroup), "ResourceSinkGroup");
                     }
 
+                    // TODO once whitelisted, if ever: MyResourceStorageComponentDefinition, MyFarmPlotLogicDefinition, MySolarFoodGeneratorDefinition.
                     continue;
                 }
+
+                // only OBs that are entity types are supported to have entity containers linked to them
+                if(MyAPIGateway.Reflection.IsAssignableFrom(typeof(MyObjectBuilder_EntityBase), def.Id.TypeId))
+                {
+                    if(MyDefinitionManager.Static.TryGetContainerDefinition(def.Id.TypeId, def.Id.SubtypeId, out containerDef))
+                    {
+                        if(containerDef.Id.TypeId == typeof(MyObjectBuilder_EntityBase))
+                        {
+                            ModHint(def, $"Uses indirectly assigned '{containerDef.Id}' entity container which houses {containerDef.DefaultComponents?.Count ?? 0} entity components. This may or may not be a problem depending on your intent, see https://spaceengineers.wiki.gg/wiki/Modding/Reference/SBC/EntityComponents for how they work.");
+                        }
+
+                        if(containerDef.Id.SubtypeId == MyStringHash.NullOrEmpty && def.Id.SubtypeId != MyStringHash.NullOrEmpty)
+                        {
+                            ModHint(def, $"Uses indirectly assigned '{containerDef.Id}' entity container which houses {containerDef.DefaultComponents?.Count ?? 0} entity components. This may or may not be a problem depending on your intent, see https://spaceengineers.wiki.gg/wiki/Modding/Reference/SBC/EntityComponents for how they work.");
+                        }
+
+                        if(containerDef.DefaultComponents == null || containerDef.DefaultComponents.Count == 0)
+                        {
+                            ModHint(def, $"Uses an entity container '{containerDef.Id}' which has zero entity components. This may or may not be a problem depending on your intent, see https://spaceengineers.wiki.gg/wiki/Modding/Reference/SBC/EntityComponents for how they work.");
+                        }
+                    }
+                }
+                #endregion
 
                 MyRespawnShipDefinition respawnShipDef = def as MyRespawnShipDefinition;
                 if(respawnShipDef != null)
@@ -1409,11 +1435,11 @@ namespace Digi.BuildInfo.Features.ModderHelp
                     sb.Append("\n    ").Append(MyEnum<MyCubeSize>.GetName(otherBlockDef.CubeSize)).Append("Grid, ID: ").Append(otherBlockDef.Id.ToShortString()).Append(", Name: '").Append(otherBlockDef.DisplayNameText).Append("', By: ").Append(otherBlockDef.Context.GetNameAndId());
                 }
 
-                ModProblem(defForError, sb.ToString());
+                ModProblem(defForError, sb.ToString(), shownForPublishedMods: true);
             }
             else
             {
-                Log.Error($"Found a pair conflict but then couldn't find more than 1 per size... some bugs here, please report to author with the world (or mods list in the form of sandbox_config.sbc).");
+                Log.Error($"Found a pair conflict but then couldn't find more than 1 per size... some bugs here, please report to author with the world or at least the mod involved: {anyOfTheBlocks.Context?.GetNameAndId()}.");
             }
         }
 
@@ -1632,37 +1658,15 @@ namespace Digi.BuildInfo.Features.ModderHelp
             }
         }
 
-        string CheckOverlayFile(MyDefinitionBase def, string file, string elementName)
-        {
-            // https://support.keenswh.com/spaceengineers/pc/topic/52376-graphics-crash-from-no-overlay-in-turrets-but-only-when-loading-into-it-controlled
-
-            string reason;
-            bool? res = Utils.FileExists(file, def.Context, out reason);
-
-            if(res == true)
-                return file;
-
-            if(res == null)
-            {
-                ModHint(def, $"<{elementName}>'s file could not be checked if it exists: {reason}; File: '{file}'.\nMake sure the game always finds the file otherwise it might crash with a very generic stacktrace and 'graphics driver crash'.");
-                return file;
-            }
-
-            ModProblem(def, $"<{elementName}>'s file could not be found: {reason}; File: '{file}'\nReplaced path with an empty texture to avoid crashing, but please fix or contact author about this!");
-            return Utils.GetModFullPath(@"Textures\Blank.dds");
-        }
-
-        void CheckResourceGroup(MyDefinitionBase def, string group) => CheckResourceGroup(def, MyStringHash.GetOrCompute(group));
-
-        void CheckResourceGroup(MyDefinitionBase def, MyStringHash group)
+        void CheckResourceGroup(MyDefinitionBase def, MyStringHash group, string identifier)
         {
             if(group == MyStringHash.NullOrEmpty)
             {
-                ModHint(def, $"does not have ResourceSinkGroup defined which means it will be in the last power priority group. Refer to ResourceDistributionGroups.sbc for subtypes to use.");
+                ModHint(def, $"does not have {identifier} defined which means it will be in the last priority group. Refer to ResourceDistributionGroups.sbc for subtypes to use.");
             }
             else if(!Main.Constants.ResourceGroupPriority.ContainsKey(group))
             {
-                ModProblem(def, $"the ResourceSinkGroup '{group.String}' does not exist which can cause issues with block working. Refer to ResourceDistributionGroups.sbc for subtypes to use.");
+                ModProblem(def, $"the {identifier} '{group.String}' does not exist which can cause issues with block working. Refer to ResourceDistributionGroups.sbc for subtypes to use.");
             }
         }
 
@@ -1764,50 +1768,70 @@ namespace Digi.BuildInfo.Features.ModderHelp
             }
         }
 
-        public void ModProblem(MyDefinitionBase def, string text)
+        const string MessageForLocalModsOnly = "\n(This message is only shown for local mods)";
+        // Mind that these can be called from threads!
+
+        public void ModProblem(MyDefinitionBase def, string text, bool shownForPublishedMods = false)
         {
+            if(!shownForPublishedMods)
+                text += MessageForLocalModsOnly;
+
+            // all these are thread safe
             string message = $"Problem with '{GetDefId(def)}': {text}";
             MyDefinitionErrors.Add(def.Context, $"{CustomMsg}{message}", TErrorSeverity.Error, writeToLog: false);
             MyLog.Default.WriteLine($"BuildInfo ModderHelp: {message}");
             Log.Info($"[ModderHelp] {message}");
-            ModProblems++;
+            Interlocked.Increment(ref ModProblems);
         }
 
-        public void ModProblem(MyModContext context, string text)
+        public void ModProblem(MyModContext context, string text, bool shownForPublishedMods = false)
         {
+            if(!shownForPublishedMods)
+                text += MessageForLocalModsOnly;
+
             string message = $"Problem: {text}";
             MyDefinitionErrors.Add(context, $"{CustomMsg}{message}", TErrorSeverity.Error, writeToLog: false);
             MyLog.Default.WriteLine($"BuildInfo ModderHelp: {message}");
             Log.Info($"[ModderHelp] {message}");
-            ModProblems++;
+            Interlocked.Increment(ref ModProblems);
         }
 
-        public void SharedProblem(string text)
+        public void SharedProblem(string text, bool shownForPublishedMods = false)
         {
+            if(!shownForPublishedMods)
+                text += MessageForLocalModsOnly;
+
             var fakeContext = new MyModContext();
             fakeContext.Init("(multiple mods)", "");
+
             MyDefinitionErrors.Add(fakeContext, $"{CustomMsg}{text}", TErrorSeverity.Error, writeToLog: false);
             MyLog.Default.WriteLine($"BuildInfo ModderHelp: {text}");
             Log.Info($"[ModderHelp] {text}");
-            ModProblems++;
+            Interlocked.Increment(ref ModProblems);
         }
 
-        public void ModHint(MyDefinitionBase def, string text)
+        public void ModHint(MyDefinitionBase def, string text, bool shownForPublishedMods = false)
         {
+            if(!shownForPublishedMods)
+                text += MessageForLocalModsOnly;
+
             string message = $"Hint for '{GetDefId(def)}': {text}";
             MyDefinitionErrors.Add(def.Context, $"{CustomMsg}{message}", TErrorSeverity.Notice, writeToLog: false);
             MyLog.Default.WriteLine($"BuildInfo ModderHelp: {message}");
             Log.Info($"[ModderHelp] {message}");
-            ModHints++;
+            Interlocked.Increment(ref ModHints);
         }
 
-        public void ModHint(MyModContext context, string text)
+        public void ModHint(MyModContext context, string text, bool shownForPublishedMods = false)
         {
+            if(!shownForPublishedMods)
+                text += MessageForLocalModsOnly;
+
             string message = $"Hint: {text}";
             MyDefinitionErrors.Add(context, $"{CustomMsg}{message}", TErrorSeverity.Notice, writeToLog: false);
             MyLog.Default.WriteLine($"BuildInfo ModderHelp: {message}");
             Log.Info($"[ModderHelp] {message}");
-            ModHints++;
+            Interlocked.Increment(ref ModHints);
         }
 
         static string GetDefId(MyDefinitionBase def)
@@ -1881,6 +1905,101 @@ namespace Digi.BuildInfo.Features.ModderHelp
         {
             /// doing it this way to allow it to use <see cref="UpdateOrder"/> to render it last, therefore over everything else from this mod (issue was with conveyorvis)
             ErrorsMenuBackdrop?.Draw();
+        }
+        #endregion
+
+        #region Check Game.sbc session comps
+        Task GameDefinitionCheckTask;
+        HashSet<string> ExpectedSessionComponents = new HashSet<string>();
+
+        void ReadOriginalGameDefinitionParallel()
+        {
+            const string OriginaleGameSBCRelative = @"Data\Game\Game.sbc";
+            //string OriginalGameSBC = Path.Combine(MyAPIGateway.Utilities.GamePaths.ContentPath, OriginaleGameSBCRelative);
+
+            if(!MyAPIGateway.Utilities.FileExistsInGameContent(OriginaleGameSBCRelative))
+            {
+                Log.Error($"Couldn't find '{OriginaleGameSBCRelative}' in game folder so this mod can't check session components.");
+                return;
+            }
+
+            using(var reader = MyAPIGateway.Utilities.ReadFileInGameContent(OriginaleGameSBCRelative))
+            {
+                string xml = reader.ReadToEnd();
+
+                //MyObjectBuilder_Definitions defs;
+                //if(!MyObjectBuilderSerializer.DeserializeXML(OriginalGameSBC, out defs))
+
+                MyObjectBuilder_Definitions defs = MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_Definitions>(xml);
+
+                if(defs == null)
+                {
+                    Log.Error($"Couldn't deserialize '{OriginaleGameSBCRelative}'");
+                    return;
+                }
+
+                foreach(var def in defs.Definitions)
+                {
+                    var gameDef = def as MyObjectBuilder_GameDefinition;
+                    if(gameDef?.SessionComponents != null)
+                    {
+                        foreach(var comp in gameDef.SessionComponents)
+                        {
+                            ExpectedSessionComponents.Add(comp.ComponentName);
+                        }
+                    }
+                }
+            }
+        }
+
+        void CheckGameDefinition()
+        {
+            bool ok = false;
+
+            try
+            {
+                if(Log.ReportTaskErrors(GameDefinitionCheckTask, nameof(GameDefinitionCheckTask)))
+                    return;
+
+                var gameDef = Hardcoded.GameDefinition;
+                if(gameDef == null)
+                    return;
+
+                if(gameDef.SessionComponents == null || gameDef.SessionComponents.Count == 0)
+                {
+                    ModProblem(gameDef, "Overrides GameDefinition with ZERO session components!");
+                    return;
+                }
+
+                ok = true;
+                List<string> missing = new List<string>();
+
+                foreach(var expectedComp in ExpectedSessionComponents)
+                {
+                    if(!gameDef.SessionComponents.ContainsKey(expectedComp))
+                    {
+                        ok = false;
+                        missing.Add(expectedComp);
+                    }
+                }
+
+                if(!ok)
+                {
+                    ModProblem(gameDef, "Mod overriding GameDefinition does not have all the expected session components! This can be ignored if intended." +
+                        $"\nMissing session components: {string.Join(", ", missing)}");
+                }
+            }
+            catch(Exception e)
+            {
+                Log.Error(e);
+            }
+            finally
+            {
+                if(ok)
+                {
+                    Log.Info($"Checked session components, all game's defined ones are present.");
+                }
+            }
         }
         #endregion
 
