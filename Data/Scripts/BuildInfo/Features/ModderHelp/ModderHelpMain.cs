@@ -8,7 +8,7 @@ using System.Xml.Serialization;
 using Digi.BuildInfo.Utilities;
 using Digi.BuildInfo.VanillaData;
 using Digi.ComponentLib;
-using Draygo.API;
+using Digi.ScreenSpaceUI;
 using ParallelTasks;
 using ProtoBuf;
 using Sandbox.Common.ObjectBuilders.Definitions;
@@ -39,9 +39,6 @@ namespace Digi.BuildInfo.Features.ModderHelp
         bool CompileErrors = false;
         bool F11MenuShownOnLoad = false;
 
-        HudAPIv2.BillBoardHUDMessage ErrorsMenuBackdrop;
-
-        const string ErrorsGUITypeName = "MyGuiScreenDebugErrors";
         const string AppendMsg = "> [BuildInfo extra explanation] "; // messages added to existing errors/warnings
         const string CustomMsg = "> [Added by BuildInfo] "; // errors/warnings added by this mod
         const string LineSignature = "\n> ";
@@ -69,8 +66,6 @@ namespace Digi.BuildInfo.Features.ModderHelp
             {
                 Log.Error("World's folder name ends with a space! This will cause problems in all sorts of places.", Log.PRINT_MESSAGE);
             }
-
-            UpdateOrder = 10000; // for Draw() mainly, to render the F11 menu backdrop over everything else
         }
 
         public override void RegisterComponent()
@@ -1870,41 +1865,41 @@ namespace Digi.BuildInfo.Features.ModderHelp
         }
 
         #region F11 menu backdrop
+        const string ErrorsGUITypeName = "MyGuiScreenDebugErrors";
+        Transition BackgroundTransition;
+
         void GUIScreenAdded(string screenType)
         {
-            if(Main.TextAPI.WasDetected && screenType.EndsWith(ErrorsGUITypeName))
+            if(screenType.EndsWith(ErrorsGUITypeName))
             {
-                if(ErrorsMenuBackdrop == null)
-                {
-                    MyStringId material = Constants.MatUI_Square;
-                    //Color color = new Color(41, 54, 62);
-                    Color color = new Color(37, 46, 53);
-
-                    ErrorsMenuBackdrop = new HudAPIv2.BillBoardHUDMessage(material, Vector2D.Zero, color, HideHud: false);
-                    ErrorsMenuBackdrop.Width = 1000; // fullscreen-est fullscreen!
-                    ErrorsMenuBackdrop.Height = 1000;
-                    ErrorsMenuBackdrop.Options = HudAPIv2.Options.None;
-                    ErrorsMenuBackdrop.Visible = false;
-                }
-
                 Main.GameConfig.TempHideHUD(nameof(ModderHelpMain), true);
                 SetUpdateMethods(UpdateFlags.UPDATE_DRAW, true);
+                BackgroundTransition.Open();
             }
         }
 
         void GUIScreenRemoved(string screenType)
         {
-            if(ErrorsMenuBackdrop != null && screenType.EndsWith(ErrorsGUITypeName))
+            if(screenType.EndsWith(ErrorsGUITypeName))
             {
-                SetUpdateMethods(UpdateFlags.UPDATE_DRAW, false);
-                Main.GameConfig.TempHideHUD(nameof(ModderHelpMain), false);
+                BackgroundTransition.Close();
             }
         }
 
         public override void UpdateDraw()
         {
-            /// doing it this way to allow it to use <see cref="UpdateOrder"/> to render it last, therefore over everything else from this mod (issue was with conveyorvis)
-            ErrorsMenuBackdrop?.Draw();
+            if(BackgroundTransition.FinishedFadingOut)
+            {
+                SetUpdateMethods(UpdateFlags.UPDATE_DRAW, false);
+                Main.GameConfig.TempHideHUD(nameof(ModderHelpMain), false);
+                return;
+            }
+
+            float transitionAlpha = BackgroundTransition.Alpha;
+
+            MyScreenSpaceSprite.Draw(Constants.MatUI_Square, new Vector2(0.5f, 0.5f), new Vector2(3f, 3f),
+               UiTheme.TA(UiTheme.PanelFill, transitionAlpha),
+               MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER, layer: MyScreenSpaceLayer.AboveHud);
         }
         #endregion
 

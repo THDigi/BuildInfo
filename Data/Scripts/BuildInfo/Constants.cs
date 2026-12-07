@@ -73,6 +73,7 @@ namespace Digi.BuildInfo
         public static readonly MyStringId MatUI_InventoryBarGrinder = MyStringId.GetOrCompute("BuildInfo_UI_ToolInventoryGrinderIcon");
 
         public static readonly Color Color_UIBackground = new Color(41, 54, 62);
+        public static readonly Color Color_UIBackground2 = new Color(37, 46, 53);
 
         public const string WarnPlayerIsNull = "Local Player is null, silly bugs... try again in a few seconds.";
 
