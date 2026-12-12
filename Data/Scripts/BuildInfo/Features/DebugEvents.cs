@@ -1,10 +1,18 @@
-﻿using System.Text;
+﻿using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Text;
 using Digi.BuildInfo.Systems;
 using Digi.BuildInfo.Utilities;
+using Digi.ComponentLib;
 using Draygo.API;
+using Sandbox.Game;
+using Sandbox.Graphics.GUI;
 using Sandbox.ModAPI;
+using VRage;
 using VRage.Game;
 using VRage.Game.ModAPI;
+using VRage.Utils;
 using VRageMath;
 using IMyControllableEntity = VRage.Game.ModAPI.Interfaces.IMyControllableEntity;
 
@@ -63,6 +71,73 @@ namespace Digi.BuildInfo.Features
                 DebugEquipmentMsg.Visible = false;
             }
         }
+
+#if false
+        void HookDamage()
+        {
+
+            MyAPIGateway.Session.DamageSystem.RegisterBeforeDamageHandler(1000, BeforeDamage);
+            MyAPIGateway.Session.DamageSystem.RegisterDestroyHandler(1000, Destroyed);
+
+            SetUpdateMethods(UpdateFlags.UPDATE_DRAW, true);
+        }
+
+        class Dmg
+        {
+            public float TotalDamage;
+            public HashSet<MyStringHash> Types = new HashSet<MyStringHash>();
+        }
+
+        ConcurrentDictionary<object, Dmg> DamagePerEnt = new ConcurrentDictionary<object, Dmg>();
+
+        void BeforeDamage(object victim, ref MyDamageInformation info)
+        {
+            try
+            {
+                //if(Environment.CurrentManagedThreadId != BuildInfoMod.MainThreadId)
+                //    Log.Error($"Damaged event on thread #{Environment.CurrentManagedThreadId}", Log.PRINT_MESSAGE);
+
+                var dmg = DamagePerEnt.GetOrAdd(victim, (key) => new Dmg());
+                dmg.TotalDamage += info.Amount;
+                dmg.Types.Add(info.Type);
+            }
+            catch(Exception e)
+            {
+                Log.Error(e);
+            }
+        }
+
+        void Destroyed(object victim, MyDamageInformation info)
+        {
+            try
+            {
+                //if(Environment.CurrentManagedThreadId != BuildInfoMod.MainThreadId)
+                //    Log.Error($"Destroyed event on thread #{Environment.CurrentManagedThreadId}", Log.PRINT_MESSAGE);
+
+                var dmg = DamagePerEnt.GetOrAdd(victim, (key) => new Dmg());
+                dmg.TotalDamage += info.Amount;
+                dmg.Types.Add(info.Type);
+            }
+            catch(Exception e)
+            {
+                Log.Error(e);
+            }
+        }
+
+        public override void UpdateDraw()
+        {
+            foreach(KeyValuePair<object, Dmg> kv in DamagePerEnt)
+            {
+                object victim = kv.Key;
+                Dmg data = kv.Value;
+                string dmgText = $"{(data.TotalDamage > 0 ? "+" : "")}{data.TotalDamage:0.##}";
+                string typesText = string.Join(",", data.Types);
+                MyAPIGateway.Utilities.ShowNotification($"[{dmgText}] of {typesText} to {victim}", 3000, FontsHandler.GraySh);
+            }
+
+            DamagePerEnt.Clear();
+        }
+#endif
 
 #if false
         void DumpTerminalProperties()

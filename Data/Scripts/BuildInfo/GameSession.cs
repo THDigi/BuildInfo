@@ -45,7 +45,8 @@ namespace Digi.ComponentLib
             if(MyAPIGateway.Utilities.IsDedicated)
             {
                 IsKilled = true;
-                return; // this mod does nothing else server side (with no render), no reason to allocate any more memory.
+                return; // most of this mod does nothing else server side (with no render), no reason to allocate any more memory.
+                // the classes that do something in DS will use regular session comp
             }
 
             IsKilled = CheckKilled();

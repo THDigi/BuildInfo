@@ -235,15 +235,11 @@ namespace Digi.BuildInfo.Utilities
         /// </summary>
         public static MyAmmoDefinition TryGetAmmoDefinition(MyDefinitionId defId, IMyModContext context)
         {
-            try
-            {
-                return MyDefinitionManager.Static.GetAmmoDefinition(defId);
-            }
-            catch
-            {
-                Log.Error($"Ammo definition id '{defId}' does not exist. Context={context.GetNameAndId()}", null);
+            MyAmmoDefinition def;
+            if(MyDefinitionManager.Static.TryGetAmmoDefinition(defId, out def))
+                return def;
+            else
                 return null;
-            }
         }
 
         /// <summary>
@@ -251,15 +247,11 @@ namespace Digi.BuildInfo.Utilities
         /// </summary>
         public static MyAmmoMagazineDefinition TryGetMagazineDefinition(MyDefinitionId defId, IMyModContext context)
         {
-            try
-            {
-                return MyDefinitionManager.Static.GetAmmoMagazineDefinition(defId);
-            }
-            catch
-            {
-                Log.Error($"AmmoMagazine definition id '{defId}' does not exist. Context={context.GetNameAndId()}", null);
+            MyAmmoMagazineDefinition def;
+            if(MyDefinitionManager.Static.TryGetDefinition(defId, out def))
+                return def;
+            else
                 return null;
-            }
         }
 
         /// <summary>

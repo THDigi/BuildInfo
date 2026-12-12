@@ -33,16 +33,6 @@ namespace Digi.BuildInfo.Systems
         public bool InTerminal { get; private set; }
 
         /// <summary>
-        /// Rectangle for safe GUI, it independent from screen aspect ration so GUI elements look same on any resolution (especially their width)
-        /// </summary>
-        public Rectangle SafeGUIRectangle { get; private set; }
-
-        /// <summary>
-        /// Height scale of actual screen if compared to reference height
-        /// </summary>
-        public float SafeScreenScale { get; private set; }
-
-        /// <summary>
         /// List of currently seen screens
         /// </summary>
         public ListReader<string> Screens { get; }
@@ -198,53 +188,35 @@ namespace Digi.BuildInfo.Systems
         Vector2I LastScreenResolution;
         void RefreshScreenInfo()
         {
-            UpdateScreenSize();
-
             Vector2I screenSize = Vector2I.Round(MyAPIGateway.Session.Camera.ViewportSize);
             if(LastScreenResolution != screenSize)
             {
-                Log.Info($"Resolution change detected ({LastScreenResolution} -> {screenSize}).");
-
+                var prev = LastScreenResolution;
                 LastScreenResolution = screenSize;
                 ResolutionChanged?.Invoke();
 
                 IMyConfig cfg = MyAPIGateway.Session.Config;
-                Vector2 resolution = MyAPIGateway.Session.Camera.ViewportSize;
-                Vector2 guiSize = MyAPIGateway.Input.GetMouseAreaSize();
+                Vector2 viewport = MyAPIGateway.Session.Camera.ViewportSize;
+                Vector2 mouseArea = MyAPIGateway.Input.GetMouseAreaSize();
 
                 StringBuilder sb = new StringBuilder(512);
-                sb.Append("Resolution changed:");
-                sb.AppendLine().Append("Camera.ViewportSize = ").Append(resolution.X).Append(" x ").Append(resolution.Y);
+
+                if(prev != Vector2I.Zero)
+                    sb.Append("Resolution changed (").Append(prev).Append(" -> ").Append(screenSize).Append("):");
+                else
+                    sb.Append("Resolution data:");
+
+                sb.AppendLine().Append("Camera.ViewportSize = ").Append(viewport.X).Append(" x ").Append(viewport.Y);
                 sb.AppendLine().Append("Config.Screen = ");
                 if(cfg != null)
                     sb.Append(cfg.ScreenWidth?.ToString() ?? "W NULL").Append(" x ").Append(cfg.ScreenHeight?.ToString() ?? "H NULL");
                 else
                     sb.Append("Config is NULL");
-                sb.AppendLine().Append("Input.GetMouseAreaSize() = ").Append(guiSize.X).Append(" x ").Append(guiSize.Y);
-                sb.AppendLine().Append("SafeGUIRectangle = ").Append(SafeGUIRectangle).Append("; SafeScreenScale=").Append(SafeScreenScale);
+                sb.AppendLine().Append("Input.GetMouseAreaSize() = ").Append(mouseArea.X).Append(" x ").Append(mouseArea.Y);
+                sb.AppendLine().Append("GetSafeGuiArea = ").Append(MyScreenSpace.GetSafeGuiArea());
+
                 Log.Info(sb.ToString());
             }
-        }
-
-        // from MyGuiManager.UpdateScreenSize() and crossref'd with https://github.com/KeenSoftwareHouse/SpaceEngineers/blob/master/Sources/Sandbox.Graphics/MyGuiManager.cs#L725
-        void UpdateScreenSize()
-        {
-            // MyGuiConstants.SAFE_ASPECT_RATIO
-            const float SAFE_ASPECT_RATIO = 4.0f / 3.0f;
-            const float REFERENCE_SCREEN_HEIGHT = 1080f;
-
-            Vector2I screenSize = Vector2I.Round(MyAPIGateway.Session.Camera.ViewportSize);
-
-            int safeGuiSizeY = screenSize.Y;
-            int safeGuiSizeX = Math.Min(screenSize.X, (int)(safeGuiSizeY * SAFE_ASPECT_RATIO)); //  This will mantain same aspect ratio for GUI elements
-            SafeGUIRectangle = new Rectangle(screenSize.X / 2 - safeGuiSizeX / 2, 0, safeGuiSizeX, safeGuiSizeY);
-
-            SafeScreenScale = safeGuiSizeY / REFERENCE_SCREEN_HEIGHT;
-        }
-
-        public Vector2 GetScreenSizeFromNormalizedSize(Vector2 normalizedSize)
-        {
-            return new Vector2((SafeGUIRectangle.Width + 1) * normalizedSize.X, SafeGUIRectangle.Height * normalizedSize.Y);
         }
     }
 }
