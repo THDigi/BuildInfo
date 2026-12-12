@@ -8,7 +8,7 @@ namespace Digi.BuildInfo.Features
 {
     public class TextReplacer : ModComponent
     {
-        Dictionary<MyStringId, string> Original = new Dictionary<MyStringId, string>(MyStringId.Comparer);
+        readonly Dictionary<MyStringId, string> Original = new Dictionary<MyStringId, string>(MyStringId.Comparer);
 
         public TextReplacer(BuildInfoMod main) : base(main)
         {
@@ -36,16 +36,21 @@ namespace Digi.BuildInfo.Features
             {
                 MyTexts.Get(kv.Key).Clear().Append(kv.Value);
             }
+            Original.Clear();
         }
 
         void DoChanges()
         {
-            if(!Main.Config.TextReplace.Value)
-                return;
-
             MyLanguagesEnum lang = MyAPIGateway.Session?.Config?.Language ?? MyLanguagesEnum.English;
             if(lang != MyLanguagesEnum.English)
                 return;
+
+            if(!Main.Config.TextReplace.Value)
+            {
+                RevertChanges(); // important to revert after confirming it's still english
+                                 // TODO: if we support multilang then we need to store the last language and DON'T revert if it's a different one
+                return;
+            }
 
             Change("DisplayName_EventAngleChanged", "Rotor/Hinge Angle");
 
@@ -63,21 +68,21 @@ namespace Digi.BuildInfo.Features
             Change("DisplayName_EventMerged", "Merge Block Merged/Unmerged");
 
             // the game does sort EC's events by name but it uses GetString() which doesn't seem to be affected by Get() changes.
+
+
+            Change("NotificationSubsystemTargetRequired", "Target does not have a block of the selected subsystem!");
         }
 
         void Change(string idStr, string text)
         {
             MyStringId id = MyStringId.GetOrCompute(idStr);
-
             StringBuilder sb = MyTexts.Get(id);
-
             string existing = sb.ToString();
 
             if(text == existing)
                 return; // already changed
 
             Original[id] = existing;
-
             sb.Clear().Append(text);
         }
     }
