@@ -51,8 +51,6 @@ namespace Digi.BuildInfo.Features.GUI
 
             ResetFormat();
             AppendSettings();
-            //StringBuilder sb = NextColumn();
-            AppendModsList();
             FinishColumnFormat();
         }
 
@@ -117,7 +115,6 @@ namespace Digi.BuildInfo.Features.GUI
 
             sb = NextColumn();
 
-            Section_Summary(sb);
             Section_General(sb);
             Section_Characters(sb);
             Section_Respawn(sb);
@@ -131,7 +128,6 @@ namespace Digi.BuildInfo.Features.GUI
             Section_Economy(sb);
             Section_Encounters(sb);
             Section_Combat(sb);
-            Section_Bots(sb);
 
             sb = NextColumn();
 
@@ -143,22 +139,31 @@ namespace Digi.BuildInfo.Features.GUI
 
             sb = NextColumn();
 
+            Section_Bots(sb);
             Section_PvP(sb);
             Section_Misc(sb);
             Section_Stats(sb);
+            Section_Mods(sb);
+            Section_Legend(sb);
         }
 
-        void Section_Summary(StringBuilder sb)
+        void Section_Legend(StringBuilder sb)
         {
-            if(sb == null)
-                return; // is null in test mode
+            if(TestRun) return;
+
+            sb.Append('\n');
+
+            sb.Color(WikiLinkColor).Append("Link to SE wiki docs for world settings");
+            Action clickAction = () => Utils.OpenLink(@"https://spaceengineers.wiki.gg/wiki/Modding/Reference/Saves/SessionSettings");
+            CurrentColumn.AddTooltip(sb, "Click to open external link", clickAction);
+            sb.ResetFormatting().Append('\n');
 
             sb.Color(ValueColorDefault).Append("(").Append(DefaultFrom).Append("'s default)\n");
             sb.Color(ValueColorChanged).Append("(Different)\n");
             sb.Color(ValueColorDisabled).Append("(Requires something else)\n");
-            sb.Color(NewSettingColor).Append(NewSettingSummary); // find all 'NewSettingTag +' and remove, then add to the new ones if any
-                                                                 //sb.Append("\n<reset>");
-            sb.Color(Color.Yellow).Append("Search<reset> by opening chat.\n");
+            sb.Color(NewSettingColor).Append(NewSettingMarker).Append(" new settings in SE v1.").Append(GameVersion).Append('\n');
+
+            sb.TrimEndWhitespace();
         }
 
         void Section_General(StringBuilder sb)
@@ -364,15 +369,15 @@ namespace Digi.BuildInfo.Features.GUI
             if(envDef.LargeShipMaxAngularSpeed == envDef.SmallShipMaxAngularSpeed)
             {
                 PrintFormattedNumber(sb, string.Empty, envDef.LargeShipMaxAngularSpeed, DefaultEnvDef.LargeShipMaxAngularSpeed, false,
-                    "Ship max rotation speed", " deg/s", "Max speed that large and small grids can rotate at.");
+                    "Ship max rotation speed", " deg/s", "Max speed that large and small grids can rotate at." + TooltipSettingModdable);
             }
             else
             {
                 PrintFormattedNumber(sb, string.Empty, envDef.LargeShipMaxAngularSpeed, DefaultEnvDef.LargeShipMaxAngularSpeed, false,
-                    "LargeGrid max rotation speed", " deg/s", "Max speed that largegrid ships can rotate at.");
+                    "LargeGrid max rotation speed", " deg/s", "Max speed that largegrid ships can rotate at." + TooltipSettingModdable);
 
                 PrintFormattedNumber(sb, string.Empty, envDef.SmallShipMaxAngularSpeed, DefaultEnvDef.SmallShipMaxAngularSpeed, false,
-                    "SmallGrid max rotation speed", " deg/s", "Max speed that smallgrid ships can rotate at.");
+                    "SmallGrid max rotation speed", " deg/s", "Max speed that smallgrid ships can rotate at." + TooltipSettingModdable);
             }
 
             PrintSetting(sb, nameof(settings.EnableResearch), settings.EnableResearch, DefaultSettings.EnableResearch, true,
@@ -1234,22 +1239,16 @@ namespace Digi.BuildInfo.Features.GUI
             PrintSuppressedWarnings(sb, nameof(settings.SuppressedWarnings), settings.SuppressedWarnings, DefaultSettings.SuppressedWarnings, false,
                 "Suppressed Warnings", "Makes players ignore certain warnings from top-right red box popup, but not from the fully opened Shift+F1 menu.");
 
+            if(TestRun) return;
+
             PrintSetting(sb, string.Empty, "(hover)", null, false,
                 "Undisclosed settings", "There are some settings that were intentionally not disclosed in this menu:" + UndisclosedSettingsList);
-
-            if(!TestRun)
-            {
-                sb.Append('\n');
-
-                sb.Append(LabelPrefix).Color(WikiLinkColor).Append("SE wiki docs: SessionSettings");
-                Action clickAction = () => Utils.OpenLink(@"https://spaceengineers.wiki.gg/wiki/Modding/Reference/Saves/SessionSettings");
-                CurrentColumn.AddTooltip(sb, "Click to open external link", clickAction);
-                sb.ResetFormatting().Append('\n');
-            }
         }
 
         void Section_Stats(StringBuilder sb)
         {
+            if(TestRun) return;
+
             Header(sb, "Stats");
 
             DateTime date = MyAPIGateway.Session.GameDateTime;
@@ -1268,9 +1267,9 @@ namespace Digi.BuildInfo.Features.GUI
                 description: "Current session elapsed time, resets on restarts.");
         }
 
-        void AppendModsList()
+        void Section_Mods(StringBuilder sb)
         {
-            StringBuilder sb = CurrentColumn.Render.TextStringBuilder;
+            if(TestRun) return;
 
             Header(sb, "Mods");
             CurrentColumn.SetTooltip(0, "Mods at the top are loaded last therefore they override other ones below them." +
@@ -1354,7 +1353,6 @@ namespace Digi.BuildInfo.Features.GUI
                     else
                     {
                         CurrentColumn.AddTooltip(sb, tooltip, clickAction);
-
                         sb.Append('\n');
                     }
                 }
@@ -1427,7 +1425,15 @@ namespace Digi.BuildInfo.Features.GUI
                 TmpTooltip.Append(description).Append('\n');
 
             if(value != null && defaultValue != null)
-                TmpTooltip.Append("Default: ").Append(defaultValue.ToString()).Append("  (in ").Append(DefaultFrom).Append(")\n");
+            {
+                TmpTooltip.Append("Default: ").Append(defaultValue.ToString());
+
+                if(!string.IsNullOrWhiteSpace(description) && description.Contains(TooltipSettingModdable))
+                    TmpTooltip.Append("  (game-wide)");
+                else
+                    TmpTooltip.Append("  (in ").Append(DefaultFrom).Append(')');
+                TmpTooltip.Append('\n');
+            }
 
             if(!string.IsNullOrEmpty(fieldName) && ShowInternal)
             {
@@ -1439,7 +1445,10 @@ namespace Digi.BuildInfo.Features.GUI
                 TmpTooltip.Append("Added in game version: v1.").Append(addedInGameVersion).Append('\n');
 
             if(TmpTooltip.Length > 0)
-                CurrentColumn.AddTooltip(sb, description);
+            {
+                TmpTooltip.TrimEndWhitespace();
+                CurrentColumn.AddTooltip(sb, TmpTooltip.ToString());
+            }
             #endregion
 
             #region Append display name
@@ -2101,7 +2110,7 @@ namespace Digi.BuildInfo.Features.GUI
         int ColumnIndex;
 
         ScrollableSection ScrollableBlockLimits = new ScrollableSection(5);
-        ScrollableSection ScrollableModsList = new ScrollableSection(35);
+        ScrollableSection ScrollableModsList = new ScrollableSection(28);
         ScrollableSection ScrollableWarnings = new ScrollableSection(10);
         List<ScrollableSection> ScrollableSections;
 
@@ -2258,7 +2267,8 @@ namespace Digi.BuildInfo.Features.GUI
             SearchBar = new TextPackage(128, false, Constants.MatUI_Square);
             SearchBar.Background.BillBoardColor = SearchBgColor;
             SearchBar.HideWithHUD = false;
-            SearchBar.Position = new Vector2D(-0.9, 0.4);
+            //SearchBar.Position = new Vector2D(-0.9, 0.4);
+            SearchBar.Position = new Vector2D(0, 1);
             SearchBar.Font = FontsHandler.TextAPI_OutlinedFont;
 
             TooltipHandler = new TooltipHandler();
@@ -2282,6 +2292,8 @@ namespace Digi.BuildInfo.Features.GUI
                     return;
                 }
 
+                this.Open();
+
                 TestRun = false;
 
                 if(WindowBG == null)
@@ -2291,7 +2303,7 @@ namespace Digi.BuildInfo.Features.GUI
 
                 Vector2D pxSize = HudAPIv2.APIinfo.ScreenPositionOnePX;
 
-                const double PosX = 0.2; // right-offset to reduce overlap with chat
+                const double PosX = 0; // right-offset to reduce overlap with chat
                 const float BorderPaddingPx = 20; // on each side
                 const float ColumnSpacingPx = 16; // between columns only
                 Vector2D columnSize = new Vector2D(0, 0);
@@ -2367,13 +2379,9 @@ namespace Digi.BuildInfo.Features.GUI
                 CloseButton.Refresh(closePos);
                 CloseButton.SetVisible(true);
 
-                Main.MenuHandler.AddCursorRequest(GetType().Name,
-                    escapeCallback: () => CloseMenu(escPressed: true),
-                    blockMoveAndRoll: true,
-                    blockViewXY: true,
-                    blockClicks: true);
+                SearchBarRefresh();
+                SearchBar.Visible = true;
 
-                Main.MenuHandler.SetUpdateMenu(this, true);
                 Visible = true;
             }
             catch(Exception e)
@@ -2387,14 +2395,15 @@ namespace Digi.BuildInfo.Features.GUI
         void CloseMenu(bool escPressed = false)
         {
             Visible = false;
-            Main.MenuHandler.RemoveCursorRequest(GetType().Name);
-            Main.MenuHandler.SetUpdateMenu(this, false);
 
-            SearchBarClosed();
+            this.Close();
+
+            TextInput.Clear();
 
             if(WindowBG == null)
                 return;
 
+            SearchBar.Visible = false;
             WindowBG.Visible = false;
             CloseButton.SetVisible(false);
             TooltipHandler.SetVisible(false);
@@ -2415,116 +2424,134 @@ namespace Digi.BuildInfo.Features.GUI
             TmpTooltip = null;
         }
 
-        public override void UpdateDraw()
+        protected override bool OnCancelling()
         {
-            Vector2D mousePos = MenuHandler.GetMousePositionGUI();
-            CloseButton.Update(mousePos);
-
-            if(!Visible)
-                return;
-
-            bool scrolled = false;
-
-            foreach(ScrollableSection section in ScrollableSections)
+            try
             {
-                scrolled |= section.Update(mousePos);
+                CloseMenu();
             }
-
-            if(scrolled || PrevMousePos != mousePos)
+            catch(Exception e)
             {
-                PrevMousePos = mousePos;
-                HoveredTooltip = null;
-                UpdateTooltip(mousePos);
+                Log.Error(e);
             }
+            return base.OnCancelling();
+        }
 
-            if(!MyAPIGateway.Gui.IsCursorVisible)
+        protected override void OnClosed(bool isUnloading)
+        {
+            try
             {
+                if(!isUnloading)
+                    CloseMenu();
+
+            }
+            catch(Exception e)
+            {
+                Log.Error(e);
+            }
+            base.OnClosed(isUnloading);
+        }
+
+        protected override void OnHandleInput()
+        {
+            try
+            {
+                base.OnHandleInput();
+
+                Vector2D mousePos = MenuHandler.GetMousePositionGUI();
+                CloseButton.Update(mousePos);
+
+                if(!Visible || !HasFocus)
+                    return;
+
+                bool scrolled = false;
+
+                foreach(ScrollableSection section in ScrollableSections)
+                {
+                    scrolled |= section.Update(mousePos);
+                }
+
+                if(scrolled || PrevMousePos != mousePos)
+                {
+                    PrevMousePos = mousePos;
+                    HoveredTooltip = null;
+                    UpdateTooltip(mousePos);
+                }
+
                 if(HoveredTooltip?.ClickAction != null && MyAPIGateway.Input.IsNewLeftMousePressed())
                 {
                     HoveredTooltip.Value.ClickAction.Invoke();
                 }
-            }
 
-            if(MyAPIGateway.Gui.ChatEntryVisible)
-            {
-                ListReader<char> input = MyAPIGateway.Input.TextInput;
-                if(input.Count > 0 || !SearchBar.Visible)
-                {
-                    ChatTyped(input);
-                }
+                var typed = MyAPIGateway.Input.TextInput;
+                if(typed.Count > 0)
+                    Typed(typed);
                 else if(scrolled)
-                {
                     SearchText();
-                }
             }
-            else
+            catch(Exception e)
             {
-                SearchBarClosed();
+                Log.Error(e);
             }
         }
 
         #region In-window searching
         const int MinCharsToSearch = 2;
+        const int MaxSearchChars = 64;
         int HighlighterIndex = -1;
         List<HudAPIv2.BillBoardHUDMessage> Highlighters = new List<HudAPIv2.BillBoardHUDMessage>();
-        List<char> TextInput = new List<char>(64);
+        StringBuilder TextInput = new StringBuilder(MaxSearchChars);
         TextPackage SearchBar;
         HashSet<Vector2I> LinesHighlighted = new HashSet<Vector2I>();
 
-        void ChatTyped(ListReader<char> input)
+        void Typed(ListReader<char> typed)
         {
-            foreach(char c in input)
+            foreach(char c in typed)
             {
-                // TODO: maybe some day we'll get the exact chat text, but right now we only have hax
+                // got hints from MyGuiControlMultilineEditableText
                 if(char.IsControl(c))
                 {
-                    if(c == '\r')
-                        continue;
-
-                    if(c == 1 || c == 127) // ctrl+a or ctrl+backspace
+                    switch(c)
                     {
-                        TextInput.Clear();
-                        break;
-                    }
+                        case '\b':
+                            if(TextInput.Length > 0)
+                                TextInput.Length--;
+                            break;
+                        case '\u007f': // ctrl+backspace
+                            if(TextInput.Length > 0)
+                            {
+                                // remove whole words
+                                int idx = TextInput.Length - 1;
+                                while(idx > 0 && !char.IsWhiteSpace(TextInput[idx]))
+                                    idx--;
 
-                    if(c == '\b') // backspace
-                    {
-                        if(TextInput.Count > 0)
-                            TextInput.RemoveAt(TextInput.Count - 1);
+                                TextInput.Length = idx;
+                            }
+                            break;
                     }
-
-                    if(c == 22) // ctrl+v
-                    {
-                        // cannot read clipboard, would be a security problem.
-                    }
-
                     continue;
                 }
 
-                TextInput.Add(c);
+                if(TextInput.Length + 1 < MaxSearchChars)
+                    TextInput.Append(c);
             }
 
-            StringBuilder sb = SearchBar.TextStringBuilder.Clear();
-            sb.Append("Searching for: '");
-            foreach(char c in TextInput)
-                sb.Append(c);
-            sb.Append("'");
-
-            if(TextInput.Count < MinCharsToSearch)
-                sb.Append(" <color=gray>(min ").Append(MinCharsToSearch).Append(")");
-
-            SearchBar.Visible = true;
-            SearchBar.UpdateBackgroundSize();
-
+            SearchBarRefresh();
             SearchText();
         }
 
-        void SearchBarClosed()
+        void SearchBarRefresh()
         {
-            TextInput.Clear();
+            StringBuilder sb = SearchBar.TextStringBuilder.Clear();
+            sb.Append("Searching for: ");
 
-            if(SearchBar != null)
-                SearchBar.Visible = false;
+            sb.Append('"').AppendSanitized(TextInput.ToString()).Append('"');
+
+            if(TextInput.Length < MinCharsToSearch)
+                sb.Append(" <color=gray>(need ").Append(MinCharsToSearch).Append("+ characters)");
+
+            SearchBar.UpdateBackgroundSize();
+            SearchBar.Position = new Vector2D(0 - SearchBar.Background.Width / 2, 0.98);
         }
 
         void HideHighlighters()
@@ -2544,12 +2571,12 @@ namespace Digi.BuildInfo.Features.GUI
             if(WindowBG == null)
                 return;
 
-            if(TextInput.Count < MinCharsToSearch)
+            if(TextInput.Length < MinCharsToSearch)
                 return;
 
             LinesHighlighted.Clear();
 
-            string findTextUpper = string.Join("", TextInput).ToUpperInvariant();
+            string findTextUpper = TextInput.ToString().ToUpperInvariant();
             int findLength = findTextUpper.Length;
 
             foreach(var scrollable in ScrollableSections)
@@ -2734,22 +2761,22 @@ namespace Digi.BuildInfo.Features.GUI
                 }
             }
 
-            if(HoveredTooltip == null && SearchBar != null && SearchBar.Visible)
-            {
-                Vector2D center = SearchBar.Background.Origin + SearchBar.Background.Offset;
-                Vector2D halfExtent = new Vector2D(SearchBar.Background.Width, SearchBar.Background.Height) * 0.5;
-                BoundingBox2D bb = new BoundingBox2D(center - halfExtent, center + halfExtent);
-
-                if(bb.Contains(mousePos) != ContainmentType.Disjoint)
-                {
-                    HoveredTooltip = new Column.Tooltip()
-                    {
-                        Text = "See exactly what is searched for when using chat.\nThis does not match 1:1 with chat because I'd have to reimplement all the textbox input features like arrows, clicking, etc.",
-                    };
-
-                    highlightArea = bb;
-                }
-            }
+            //if(HoveredTooltip == null && SearchBar != null && SearchBar.Visible)
+            //{
+            //    Vector2D center = SearchBar.Background.Origin + SearchBar.Background.Offset;
+            //    Vector2D halfExtent = new Vector2D(SearchBar.Background.Width, SearchBar.Background.Height) * 0.5;
+            //    BoundingBox2D bb = new BoundingBox2D(center - halfExtent, center + halfExtent);
+            //
+            //    if(bb.Contains(mousePos) != ContainmentType.Disjoint)
+            //    {
+            //        HoveredTooltip = new Column.Tooltip()
+            //        {
+            //            Text = "See exactly what is searched for when using chat.\nThis does not match 1:1 with chat because I'd have to reimplement all the textbox input features like arrows, clicking, etc.",
+            //        };
+            //
+            //        highlightArea = bb;
+            //    }
+            //}
 
             //if(HoveredTooltip == null)
             //{
@@ -3158,7 +3185,7 @@ namespace Digi.BuildInfo.Features.GUI
 
                     idx += line.Text.Length;
 
-                    Column.SetTooltip(StartLine + lineNum, line.Tooltip);
+                    Column.SetTooltip(StartLine + lineNum, line.Tooltip, line.ClickAction);
                     lineNum++;
                 }
 

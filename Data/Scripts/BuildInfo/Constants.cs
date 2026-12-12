@@ -57,6 +57,7 @@ namespace Digi.BuildInfo
         public static readonly MyStringId MatUI_ButtonBgHover = MyStringId.GetOrCompute("BuildInfo_UI_ButtonBgHover");
         public static readonly MyStringId MatUI_ButtonBgActivate = MyStringId.GetOrCompute("BuildInfo_UI_ButtonBgActivate");
 
+        public static readonly MyStringId MatUI_Cursor = MyStringId.GetOrCompute("bi_cursor");
         public static readonly MyStringId MatUI_TextAPICursor = MyStringId.GetOrCompute("MouseCursor"); // HACK: MouseCursor material is from textAPI
 
         public static readonly MyStringId MatUI_Icon_Measure = MyStringId.GetOrCompute("BuildInfo_Icon_Measure");

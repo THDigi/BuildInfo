@@ -13,7 +13,6 @@ namespace Digi.BuildInfo.Features
     {
         static readonly bool DebugDraw = false;
 
-        bool WasChatVisible = false;
         ITooltipHandler TooltipHandler;
 
         HudAPIv2.BillBoardHUDMessage SelectedBox;
@@ -66,7 +65,6 @@ namespace Digi.BuildInfo.Features
             {
                 Hide();
                 SetUpdateMethods(UpdateFlags.UPDATE_DRAW, false);
-                Main.MenuHandler.RemoveCursorRequest(GetType().Name);
             }
         }
 
@@ -87,19 +85,6 @@ namespace Digi.BuildInfo.Features
                 return;
 
             bool chatVisible = MyAPIGateway.Gui.ChatEntryVisible && !Main.TextAPI.InModMenu;
-            if(WasChatVisible != chatVisible)
-            {
-                WasChatVisible = chatVisible;
-                if(chatVisible)
-                {
-                    Main.MenuHandler.AddCursorRequest(GetType().Name);
-                }
-                else
-                {
-                    Main.MenuHandler.RemoveCursorRequest(GetType().Name);
-                }
-            }
-
             if(chatVisible)
             {
                 if(TooltipHandler == null)

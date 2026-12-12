@@ -7,6 +7,10 @@
         <SubtypeName>bi_shipInventoryIcon</SubtypeName>
         <Path>Textures\HUD\ShipContainers.dds</Path>
       </Texture>
+      <Texture>
+        <SubtypeName>bi_cursor</SubtypeName>
+        <Path>Textures\GUI\MouseCursorHW.png</Path>
+      </Texture>
     </Textures>
   </Definition>
 </Definitions>
