@@ -3,7 +3,7 @@ set REPLACE_IN_PATH=%APPDATA%\SpaceEngineers\Mods\BuildInfo
 
 rmdir "%REPLACE_IN_PATH%" /S /Q
 
-robocopy.exe .\ "%REPLACE_IN_PATH%" *.* /S /xd .git bin obj .vs ignored DoNotCopy_VanillaDataCompare /xf *.exe *.dll *.lnk *.git* *.bat *.zip *.7z *.blend* *.png *.pdn *.md *.log *.sln *.csproj *.csproj.user *.ruleset *.ps1 desktop.ini
+robocopy.exe .\ "%REPLACE_IN_PATH%" *.* /S /xd .git bin obj .vs ignored DoNotCopy_VanillaDataCompare DoNotCopy_UIStudio /xf *.exe *.dll *.lnk *.git* *.bat *.zip *.7z *.blend* *.png *.pdn *.md *.log *.sln *.csproj *.csproj.user *.ruleset *.ps1 desktop.ini
 
 
 rem Write the modinfo.sbmi for normal release workshop ID

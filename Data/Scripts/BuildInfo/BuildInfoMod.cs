@@ -21,6 +21,7 @@ using Digi.BuildInfo.Systems;
 using Digi.BuildInfo.Utilities;
 using Digi.BuildInfo.VanillaData;
 using Digi.ComponentLib;
+using Digi.ScreenSpaceUI;
 using Sandbox.ModAPI;
 using VRage.Game.Components;
 using Whiplash.WeaponFramework;
@@ -141,6 +142,9 @@ namespace Digi.BuildInfo
         public BuildInfoMod(BuildInfo_GameSession session) : base(ModName, session, MyUpdateOrder.AfterSimulation)
         {
             IsDevMod = (IsLocalMod && session?.ModContext?.ModId == "BuildInfo.dev");
+            UiCore.IsDevMode = IsDevMod;
+            UiCore.Info = (msg) => Log.Info(msg);
+            UiCore.Error = (msg) => Log.Error(msg);
 
             MainThreadId = Environment.CurrentManagedThreadId;
 
