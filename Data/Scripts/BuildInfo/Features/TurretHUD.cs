@@ -1,16 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
 using Digi.BuildInfo.Features.ReloadTracker;
-using Digi.BuildInfo.Systems;
 using Digi.BuildInfo.Utilities;
 using Digi.ComponentLib;
+using Digi.ScreenSpaceUI;
 using Sandbox.Definitions;
 using Sandbox.Game.Weapons;
 using Sandbox.ModAPI;
 using VRage.Game;
 using VRage.Game.ModAPI;
-using VRage.Utils;
 using VRageMath;
 using BlendTypeEnum = VRageRender.MyBillboard.BlendTypeEnum;
 
@@ -20,34 +18,15 @@ namespace Digi.BuildInfo.Features
 
     public class TurretHUD : ModComponent
     {
-        readonly Vector2D AmmoTextPosition = new Vector2D(0.4, 0.01);
-        const double AmmoTextScale = 1.2;
-
-        readonly Vector2D HudTextPosition = new Vector2D(0.4, -0.01);
-        const double HudTextScale = 0.8;
-
-        readonly Vector2D ShadowOffset = new Vector2D(0.002, -0.002);
-
-        const bool UseShadowMessage = false;
         const string TextFont = FontsHandler.BI_SEOutlined;
 
         const int SkipTicks = 6; // ticks between text updates, min value 1.
 
-        IMyLargeTurretBase prevTurret;
-        MyWeaponBlockDefinition weaponBlockDef;
-        MyWeaponDefinition weaponDef;
-        TrackedWeapon weaponTracker;
-        bool weaponCoreBlock;
-
-        bool visible = false;
-        IMyHudNotification notify;
-        StringBuilder notifySB;
-
-        TextAPI.TextPackage AmmoText;
-        TextAPI.TextPackage HudText;
-
-        readonly MyStringId MaterialSquare = Constants.MatUI_Square;
-        readonly MyStringId MaterialDot = Constants.Mat_Dot2;
+        IMyLargeTurretBase PrevTurret;
+        MyWeaponBlockDefinition WeaponBlockDef;
+        MyWeaponDefinition WeaponDef;
+        TrackedWeapon WeaponTracker;
+        bool WeaponCoreBlock;
 
         public TurretHUD(BuildInfoMod main) : base(main)
         {
@@ -57,6 +36,8 @@ namespace Digi.BuildInfo.Features
         {
             Main.EquipmentMonitor.ControlledChanged += ComputeUpdateRequirements;
             Main.Config.TurretHUD.ValueAssigned += SettingChanged;
+
+            GenerateUI();
         }
 
         public override void UnregisterComponent()
@@ -116,10 +97,18 @@ namespace Digi.BuildInfo.Features
             double dirDot = Vector3D.Dot(camMatrix.Forward, shipForwardScreen);
             Color color = Color.Lerp(Color.Red, Color.Lime, (float)((1 + dirDot) / 2));
 
-            MyTransparentGeometry.AddLineBillboard(MaterialSquare, color, pos, (Vector3)shipForwardScreen, length, thick, BlendTypeEnum.PostPP);
+            // central larger dot
+            MyTransparentGeometry.AddPointBillboard(Constants.Mat_Dot, color, pos, thick * 3f, 0, blendType: BlendTypeEnum.PostPP);
 
-            float radius = 0.0005f * scaleFOV;
-            MyTransparentGeometry.AddPointBillboard(MaterialDot, color, pos, radius, 0, blendType: BlendTypeEnum.PostPP);
+            MyTransparentGeometry.AddLineBillboard(Constants.MatUI_Square, color, pos, (Vector3)shipForwardScreen, length, thick, BlendTypeEnum.PostPP);
+
+            // round off the end of the line
+            MyTransparentGeometry.AddPointBillboard(Constants.Mat_Dot, color, pos + shipForwardScreen * length, thick, 0, blendType: BlendTypeEnum.PostPP);
+
+            if(UiContainer.Visible)
+            {
+                UiContainer.Draw(MyScreenSpaceLayer.AboveHud, MyScreenSpace.GetSafeGuiArea().Position, 1f);
+            }
         }
 
         public override void UpdateAfterSim(int tick)
@@ -132,46 +121,18 @@ namespace Digi.BuildInfo.Features
             {
                 try
                 {
-                    if(prevTurret != turret)
+                    if(PrevTurret != turret)
                     {
-                        weaponTracker = null;
-                        weaponBlockDef = null;
-                        weaponDef = null;
-                        weaponCoreBlock = Main.CoreSystemsAPIHandler.Weapons.ContainsKey(turret.BlockDefinition);
-
-                        if(!weaponCoreBlock)
-                        {
-                            weaponTracker = Main.ReloadTracking.WeaponLookup.GetValueOrDefault(turret.EntityId, null);
-                            weaponBlockDef = turret.SlimBlock.BlockDefinition as MyWeaponBlockDefinition;
-                            weaponDef = (weaponBlockDef != null ? MyDefinitionManager.Static.GetWeaponDefinition(weaponBlockDef.WeaponDefinitionId) : null);
-
-                            if(weaponDef == null || !weaponDef.HasAmmoMagazines())
-                            {
-                                weaponTracker = null;
-                                weaponBlockDef = null;
-                                weaponDef = null;
-                            }
-                        }
-
-                        prevTurret = turret;
-
-                        // TODO: add or not?
-                        // NOTE: if add, must draw a crosshair... and must set these on all turrets beforehand to avoid the flashing
-                        //MyLargeTurretBaseDefinition def = (MyLargeTurretBaseDefinition)turret.SlimBlock.BlockDefinition;
-                        //string overlay = def.OverlayTexture;
-                        //def.OverlayTexture = null;
-                        //turret.OnAssumeControl(null);
-                        //def.OverlayTexture = overlay;
+                        TurretChanged(turret);
                     }
 
-                    if(weaponCoreBlock)
+                    if(WeaponCoreBlock)
                     {
                         HideHUD();
                         return;
                     }
 
                     GenerateText(turret);
-                    DrawHUD();
                 }
                 catch(Exception e)
                 {
@@ -184,9 +145,78 @@ namespace Digi.BuildInfo.Features
             }
         }
 
+        void HideHUD()
+        {
+            if(!UiContainer.Visible)
+                return;
+
+            WeaponTracker = null;
+            WeaponBlockDef = null;
+            WeaponDef = null;
+            PrevTurret = null;
+            WeaponTracker = null;
+            UiContainer.Visible = false;
+        }
+
+        void TurretChanged(IMyLargeTurretBase newTurret)
+        {
+            WeaponTracker = null;
+            WeaponBlockDef = null;
+            WeaponDef = null;
+            WeaponCoreBlock = Main.CoreSystemsAPIHandler.Weapons.ContainsKey(newTurret.BlockDefinition);
+
+            if(!WeaponCoreBlock)
+            {
+                WeaponTracker = Main.ReloadTracking.WeaponLookup.GetValueOrDefault(newTurret.EntityId, null);
+                WeaponBlockDef = newTurret.SlimBlock.BlockDefinition as MyWeaponBlockDefinition;
+                WeaponDef = (WeaponBlockDef != null ? MyDefinitionManager.Static.GetWeaponDefinition(WeaponBlockDef.WeaponDefinitionId) : null);
+
+                if(WeaponDef == null || !WeaponDef.HasAmmoMagazines())
+                {
+                    WeaponTracker = null;
+                    WeaponBlockDef = null;
+                    WeaponDef = null;
+                }
+            }
+
+            PrevTurret = newTurret;
+        }
+
+        UiContainer UiContainer;
+        UiLabel MainText;
+        UiProgressBar AmmoFillLevel;
+        UiLabel SubText;
+        RichTextBuilder RB = new RichTextBuilder(null);
+
+        void GenerateUI()
+        {
+            UiContainer = new UiContainer();
+            UiContainer.Visible = false;
+            UiContainer.Size = new Vector2(250f, 200f);
+            UiContainer.Layout = UiLayout.Vertical;
+            UiContainer.Position = new Vector2(1180f, UiTheme.ReferenceHeight / 2f - 120f);
+
+            MainText = new UiLabel();
+            MainText.Position = new Vector2(8f, 8f);
+            MainText.Scale = 1.5f;
+            MainText.Font = TextFont;
+            UiContainer.Add(MainText);
+
+            AmmoFillLevel = new UiProgressBar();
+            AmmoFillLevel.Position = new Vector2(8f, 44f);
+            AmmoFillLevel.Size = new Vector2(204f, 16f);
+            UiContainer.Add(AmmoFillLevel);
+
+            SubText = new UiLabel();
+            SubText.Position = new Vector2(36f, 64f);
+            SubText.Scale = 1f;
+            SubText.Font = TextFont;
+            UiContainer.Add(SubText);
+        }
+
         void GenerateText(IMyLargeTurretBase turret)
         {
-            if(weaponDef == null)
+            if(WeaponDef == null)
                 return;
 
             IMyGunObject<MyGunBase> gun = turret as IMyGunObject<MyGunBase>;
@@ -213,282 +243,109 @@ namespace Digi.BuildInfo.Features
                 maxMags = (int)Math.Floor(invCap / magDef.Volume);
             }
 
-            if(Main.TextAPI.IsEnabled)
+            #region Main big text
+            AmmoFillLevel.Value = 0f;
+
+            RB.Start();
+            if(totalAmmo == 0)
             {
-                #region Simple ammo indicator
-                if(AmmoText == null)
+                RB.Color(Color.Red).Text("No ammo!");
+            }
+            else if(WeaponTracker != null) // supports reloading
+            {
+                int shotsLeft = WeaponTracker.ShotsUntilReload;
+                int current = Math.Min(shotsLeft, totalAmmo);
+                int internalMagSize = WeaponTracker.InternalMagazineCapacity;
+
+                if(WeaponTracker.ReloadUntilTick > Main.Tick)
                 {
-                    AmmoText = new TextAPI.TextPackage(256, useShadow: UseShadowMessage);
-                    AmmoText.Font = TextFont;
-                    AmmoText.Position = AmmoTextPosition;
-                    AmmoText.Scale = AmmoTextScale;
+                    RB.Color(Color.Yellow).Text("Reloading");
 
-                    notify?.Hide();
-                }
-
-                StringBuilder ammoSB = AmmoText.TextStringBuilder.Clear();
-
-                if(totalAmmo == 0)
-                {
-                    ammoSB.Color(Color.Red).Append("No ammo!");
-                }
-                else if(weaponTracker != null) // supports reloading
-                {
-                    int shotsLeft = weaponTracker.ShotsUntilReload;
-                    int current = Math.Min(shotsLeft, totalAmmo);
-                    int internalMagSize = weaponTracker.InternalMagazineCapacity;
-
-                    if(weaponTracker.ReloadUntilTick > Main.Tick)
-                    {
-                        ammoSB.Color(Color.Red).Append("Reloading");
-                    }
-                    else
-                    {
-                        if(current <= 0)
-                            ammoSB.Color(Color.Red);
-                        else if(current <= (internalMagSize / 10))
-                            ammoSB.Color(new Color(255, 155, 0));
-                        else if(current <= (internalMagSize / 4))
-                            ammoSB.Color(Color.Yellow);
-
-                        ammoSB.Number(current).Append(" rounds");
-                    }
-
-                    totalAmmo -= current; // intended to affect the other texts
-
-                    //ammoSB.Color(Color.Gray).Append(" / ").Number(totalAmmo);
+                    AmmoFillLevel.Value = 1f - ((WeaponTracker.ReloadUntilTick - Main.Tick) / (float)WeaponTracker.ReloadDurationTicks);
                 }
                 else
                 {
-                    // limit the max rounds only in the coloring context, as interior turret can fit thousands of magazines...
-                    int maxRounds = Math.Min(maxMags, (300 / magDef.Capacity)) * magDef.Capacity;
+                    if(current <= 0)
+                        RB.Color(Color.Red);
+                    else if(current <= (internalMagSize / 10))
+                        RB.Color(new Color(255, 155, 0));
+                    else if(current <= (internalMagSize / 4))
+                        RB.Color(Color.Yellow);
 
-                    if(totalAmmo <= 0)
-                        ammoSB.Color(Color.Red);
-                    else if(totalAmmo > 0 && totalAmmo <= (maxRounds / 10))
-                        ammoSB.Color(new Color(255, 155, 0));
-                    else if(totalAmmo > 0 && totalAmmo <= (maxRounds / 4))
-                        ammoSB.Color(Color.Yellow);
-
-                    ammoSB.Number(totalAmmo);
-                }
-
-                if(UseShadowMessage)
-                    TextAPI.CopyWithoutColor(AmmoText.TextStringBuilder, AmmoText.ShadowStringBuilder);
-                #endregion
-
-                #region Other text
-                if(HudText == null)
-                {
-                    HudText = new TextAPI.TextPackage(256, useShadow: UseShadowMessage);
-                    HudText.Position = HudTextPosition;
-                    HudText.Scale = HudTextScale;
-                }
-
-                StringBuilder hudSB = HudText.TextStringBuilder.Clear();
-
-                // only show inventory if weapon can be reloaded, otherwise total ammo is shown above
-                if(weaponTracker != null)
-                    hudSB.Append("Inventory: ").Number(totalAmmo).Append(" rounds").NewCleanLine();
-
-#if false
-                if(magDef.Capacity > 1)
-                {
-                    hudSB.Append("Loaded rounds: ").Append(loadedAmmo).NewCleanLine();
-                }
-
-                if(weaponTracker != null)
-                {
-                    hudSB.Append("Shots until reload: ");
-                    int shotsLeft = weaponTracker.ShotsUntilReload;
-                    int internalMag = weaponTracker.InternalMagazineCapacity;
-
-                    //if(weaponTracker.ReloadUntilTick > 0)
-                    //    hudSB.Color(Color.Red);
-                    //else if(shotsLeft <= (internalMag / 10))
-                    //    hudSB.Color(new Color(255, 155, 0));
-                    //else if(shotsLeft <= (internalMag / 4))
-                    //    hudSB.Color(Color.Yellow);
-
-                    if(weaponTracker.ReloadUntilTick > 0)
-                        hudSB.Append("Reloading");
+                    if(magDef.Capacity == 1)
+                    {
+                        RB.Number(current).Text("x ").CloseLast().Image(magDef.Id);
+                    }
                     else
-                        hudSB.Append(shotsLeft);
+                    {
+                        RB.Number(current).Text(" rounds");
+                    }
 
-                    hudSB.ResetFormatting().Color(Main.TextGeneration.COLOR_UNIMPORTANT).Append(" / ").Append(internalMag).NewCleanLine();
+                    AmmoFillLevel.Value = (current / (float)internalMagSize);
                 }
 
-                hudSB.Append("Inventory: ");
+                totalAmmo -= current; // intended to affect the other texts
 
-                //if(mags <= 0)
-                //    hudSB.Color(Color.Red);
-                //else if(maxMags > 0 && mags <= (maxMags / 10))
-                //    hudSB.Color(new Color(255, 155, 0));
-                //else if(maxMags > 0 && mags <= (maxMags / 4))
-                //    hudSB.Color(Color.Yellow);
-
-                hudSB.Append(magsInInv).ResetFormatting();
-
-                if(maxMags > 0)
-                    hudSB.Color(Main.TextGeneration.COLOR_UNIMPORTANT).Append(" / ").Append(maxMags);
-
-                hudSB.Append(magDef.Capacity == 1 ? " rounds" : " mags").NewCleanLine();
-#endif
-
-
-                hudSB.Append('\n');
-
-                bool hasMultipleMags = (weaponDef.AmmoMagazinesId.Length > 1);
-                if(hasMultipleMags)
-                    hudSB.Append("> ");
-
-                hudSB.Append(magDef.DisplayNameText).NewLine();
-
-                if(hasMultipleMags)
-                    hudSB.Color(Main.TextGeneration.COLOR_UNIMPORTANT);
-
-                foreach(MyDefinitionId otherMagId in weaponDef.AmmoMagazinesId)
-                {
-                    if(otherMagId == magDef.Id)
-                        continue;
-
-                    MyAmmoMagazineDefinition otherMagDef = Utils.TryGetMagazineDefinition(otherMagId, weaponDef.Context);
-                    if(otherMagDef != null)
-                        hudSB.Append("   ").Append(otherMagDef.DisplayNameText).NewLine();
-                }
-
-                //hudSB.ResetFormatting();
-
-#if false // TODO: toggleable between showing vanilla HUD and showing this?
-                //IMyCubeGrid grid = turret.CubeGrid;
-
-                //if(!grid.IsStatic)
-                //{
-                //    sb.NewLine();
-
-                //    sb.Append("Ship speed: ").SpeedFormat(grid.Physics.LinearVelocity.Length()).NewLine();
-
-                //    IMyCockpit cockpit = MyAPIGateway.Session.Player?.Character?.Parent as IMyCockpit;
-
-                //    if(cockpit != null && cockpit.IsSameConstructAs(turret))
-                //    {
-                //        MyCockpit internalCockpit = (MyCockpit)cockpit;
-
-                //        sb.Append("Dampeners: ");
-
-                //        if(internalCockpit.RelativeDampeningEntity != null)
-                //        {
-                //            sb.Color(Color.Lime).Append("Relative");
-                //        }
-                //        else
-                //        {
-                //            if(!cockpit.DampenersOverride)
-                //                sb.Color(Color.Red);
-
-                //            sb.Append(cockpit.DampenersOverride ? "On" : "Off");
-                //        }
-
-                //        sb.NewLine();
-                //    }
-                //}
-#endif
-
-                if(UseShadowMessage)
-                    TextAPI.CopyWithoutColor(HudText.TextStringBuilder, HudText.ShadowStringBuilder);
-                #endregion
+                //ammoSB.Color(Color.Gray).Append(" / ").Number(totalAmmo);
             }
+            else // turret does not reload
+            {
+                // limit the max rounds only in the coloring context, as interior turret can fit thousands of magazines...
+                int maxRounds = maxMags * magDef.Capacity;
+                int maxRoundsColoring = Math.Min(maxMags, (300 / magDef.Capacity)) * magDef.Capacity;
+
+                if(totalAmmo <= 0)
+                    RB.Color(Color.Red);
+                else if(totalAmmo > 0 && totalAmmo <= (maxRoundsColoring / 10))
+                    RB.Color(new Color(255, 155, 0));
+                else if(totalAmmo > 0 && totalAmmo <= (maxRoundsColoring / 4))
+                    RB.Color(Color.Yellow);
+
+                RB.Number(totalAmmo);
+
+                AmmoFillLevel.Value = (totalAmmo / (float)maxRounds);
+            }
+
+            RB.Finish(MainText.Rich);
+            #endregion
+
+            #region Smaller text
+            RB.Start();
+
+            // only show inventory if weapon can be reloaded, otherwise total ammo is shown above
+            if(WeaponTracker != null)
+                RB.Text("Inventory: ").Number(totalAmmo).Text(" rounds");
+            RB.Line();
+
+            RB.Line();
+
+            bool hasMultipleMags = (WeaponDef.AmmoMagazinesId.Length > 1);
+
+            if(hasMultipleMags)
+                RB.Image(magDef.Id).Underline().Text(magDef.DisplayNameText).CleanLine();
             else
+                RB.Image(magDef.Id).Text(magDef.DisplayNameText).CleanLine();
+
+            if(hasMultipleMags)
+                RB.Color(Main.TextGeneration.COLOR_UNIMPORTANT);
+
+            foreach(MyDefinitionId otherMagId in WeaponDef.AmmoMagazinesId)
             {
-                if(notifySB == null)
-                    notifySB = new StringBuilder(64);
+                if(otherMagId == magDef.Id)
+                    continue;
 
-                notifySB.Clear().Append("Ammo: ");
-
-                if(weaponTracker != null)
+                MyAmmoMagazineDefinition otherMagDef = Utils.TryGetMagazineDefinition(otherMagId, WeaponDef.Context);
+                if(otherMagDef != null)
                 {
-                    int shotsLeft = weaponTracker.ShotsUntilReload;
-                    int current = Math.Min(shotsLeft, totalAmmo);
-
-                    if(weaponTracker.ReloadUntilTick > Main.Tick)
-                        notifySB.Append("Reloading");
-                    else
-                        notifySB.Number(current);
-
-                    notifySB.Append(" / ").Number(totalAmmo - current);
-                }
-                else
-                {
-                    notifySB.Number(totalAmmo);
+                    RB.Image(otherMagDef.Id).Text(otherMagDef.DisplayNameText).Line();
                 }
             }
-        }
 
-        void DrawHUD()
-        {
-            if(Main.TextAPI.IsEnabled)
-            {
-                if(AmmoText == null)
-                    return;
+            RB.Finish(SubText.Rich);
+            #endregion
 
-                Vector2D ammoTextLen = AmmoText.Text.GetTextLength();
-                Vector2D ammoTextOffset = new Vector2D(0, -ammoTextLen.Y); // pivot left-bottom
-                AmmoText.Text.Offset = ammoTextOffset;
-
-                if(UseShadowMessage)
-                    AmmoText.Shadow.Offset = ammoTextOffset + ShadowOffset;
-
-                // no more pivot as the ammo is moved above this text
-                //Vector2D hudTextLen = hudText.GetTextLength();
-                //Vector2D hudTextOffset = new Vector2D(0, hudTextLen.Y / -2); // pivot left-center
-                //hudText.Offset = hudTextOffset;
-                //hudShadow.Offset = hudTextOffset + ShadowOffset;
-
-                if(!visible)
-                {
-                    visible = true;
-                    AmmoText.Visible = true;
-                    HudText.Visible = true;
-                }
-            }
-            else
-            {
-                if(Main.IsPaused)
-                    return; // HACK: avoid notification glitching out if showing them continuously when game is paused
-
-                if(notify == null)
-                    notify = MyAPIGateway.Utilities.CreateNotification("", 1000);
-
-                notify.Hide(); // required since SE v1.194
-                notify.Text = notifySB.ToString();
-                notify.Show();
-
-                visible = true;
-            }
-        }
-
-        void HideHUD()
-        {
-            if(!visible)
-                return;
-
-            weaponTracker = null;
-            weaponBlockDef = null;
-            weaponDef = null;
-
-            visible = false;
-            prevTurret = null;
-            weaponTracker = null;
-
-            if(AmmoText != null)
-            {
-                AmmoText.Visible = false;
-                HudText.Visible = false;
-            }
-
-            if(notify != null)
-            {
-                notify.Hide();
-            }
+            UiContainer.Visible = true;
+            UiContainer.Update();
         }
     }
 }
