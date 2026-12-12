@@ -474,7 +474,7 @@ namespace Digi
                             default: msg = printText; break;
                         }
 
-                        BuildInfo.Features.DebugLog.PrintHUD(this, $"<color=red>ERROR: <color=200,50,50>{msg}", log: false);
+                        BuildInfo.Features.DebugLog.PrintHUD(this, $"<c:red>ERROR: <c:200,50,50>{msg}", log: false);
                     }
 
                     if(MyParticlesManager.Paused)

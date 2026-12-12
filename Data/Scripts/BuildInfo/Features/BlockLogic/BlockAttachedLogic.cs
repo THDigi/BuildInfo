@@ -157,7 +157,7 @@ namespace Digi.BuildInfo.Features.BlockLogic
                 if(Host.Tracked.TryGetValue(block, out logic))
                 {
                     if(DebugMode)
-                        DebugLog.PrintHUD(this, $"{block.BlockDefinition} <color=red>re-added!", log: true);
+                        DebugLog.PrintHUD(this, $"{block.BlockDefinition} <c:red>re-added!", log: true);
 
                     logic.ReAdded();
                     return;

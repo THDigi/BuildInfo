@@ -1,10 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
-using Digi.BuildInfo.Systems;
-using Digi.BuildInfo.Utilities;
 using Digi.ComponentLib;
-using Draygo.API;
+using Digi.ScreenSpaceUI;
+using Sandbox.ModAPI;
 using VRageMath;
 
 namespace Digi.BuildInfo.Features
@@ -15,115 +13,153 @@ namespace Digi.BuildInfo.Features
     public class DebugLog : ModComponent
     {
         const int MaxMessages = 10;
-        const int MessageExpireSeconds = 5;
-        const double TextScale = 0.75;
+        const int MessageExpireTicks = Constants.TicksPerSecond * 5;
 
-        HudAPIv2.HUDMessage Text;
-        Queue<LogMsg> LogList;
+        static DebugLog Instance;
+
+        List<LogMsg> LogList;
+        RichText Text;
+        RichTextBuilder RTB;
+        int DrawTick = 0;
 
         struct LogMsg
         {
-            public readonly int LoggedAtTick;
+            public readonly int ExpiresAt;
             public readonly string CallerName;
             public readonly string Message;
+            public readonly bool Log;
+            public readonly int Counter;
 
-            public LogMsg(string callerName, string message)
+            public LogMsg(string callerName, string message, bool log, int counter = 1)
             {
-                LoggedAtTick = BuildInfoMod.Instance.Tick;
+                ExpiresAt = Instance.DrawTick + MessageExpireTicks;
                 CallerName = callerName;
                 Message = message;
+                Log = log;
+                Counter = counter;
             }
+        }
+
+        void Initialize()
+        {
+            LogList = new List<LogMsg>(MaxMessages);
+            Text = new RichText() { DefaultScale = 0.6f, DefaultFont = FontsHandler.BI_SEOutlined };
+            RTB = new RichTextBuilder(capacity: 512 * MaxMessages);
         }
 
         public DebugLog(BuildInfoMod main) : base(main)
         {
+            Instance = this;
         }
 
         public override void RegisterComponent()
         {
-            Main.TextAPI.Detected += TextAPIDetected;
         }
 
         public override void UnregisterComponent()
         {
-            if(!Main.ComponentsRegistered)
-                return;
-
-            Main.TextAPI.Detected -= TextAPIDetected;
+            Instance = null;
         }
 
         public static void ClearHUD(object caller)
         {
-            Queue<LogMsg> debugMsgs = BuildInfoMod.Instance?.DebugLog?.LogList;
-            debugMsgs?.Clear();
+            Instance?.LogList?.Clear();
             PrintHUD(caller, "(log cleared)");
         }
 
         public static void PrintHUD(object caller, string message, bool log = false)
         {
-            DebugLog instance = BuildInfoMod.Instance?.DebugLog;
-            if(instance == null)
-                return;
+            try
+            {
+                string callerName = "[unspecified]";
+                if(caller != null)
+                    callerName = VRage.TypeExtensions.PrettyName(caller.GetType());
 
-            Queue<LogMsg> debugMsgs = instance.LogList;
-            if(debugMsgs == null)
-                instance.LogList = debugMsgs = new Queue<LogMsg>(MaxMessages);
+                if(Instance == null)
+                {
+                    if(log) Log.Info($"{callerName}: {message}");
+                    return;
+                }
 
-            if(debugMsgs.Count > MaxMessages)
-                debugMsgs.Dequeue();
+                if(Instance.LogList == null)
+                    Instance.Initialize();
 
-            string callerName = "[unspecified]";
-            if(caller != null)
-                callerName = VRage.TypeExtensions.PrettyName(caller.GetType());
+                var list = Instance.LogList;
 
-            debugMsgs.Enqueue(new LogMsg(callerName, message));
+                LogMsg? last = (list.Count > 0 ? list[list.Count - 1] : (LogMsg?)null);
+                if(last != null && last.Value.CallerName == callerName && last.Value.Message == message)
+                {
+                    list[list.Count - 1] = new LogMsg(callerName, message, log | last.Value.Log, last.Value.Counter + 1);
+                }
+                else
+                {
+                    if(list.Count + 1 > MaxMessages)
+                        list.RemoveAt(0);
 
-            instance.UpdateText();
+                    list.Add(new LogMsg(callerName, message, log));
 
-            if(log)
-                Log.Info($"{callerName}: {message}");
-        }
+                    if(log) Log.Info($"{callerName}: {message}");
+                }
 
-        void TextAPIDetected()
-        {
-            Text = TextAPI.CreateHUDText(new StringBuilder(128 * MaxMessages), new Vector2D(-0.98, 0.98), scale: TextScale, hideWithHud: false);
-            UpdateText();
+                Instance.UpdateText();
+            }
+            catch(Exception e)
+            {
+                throw new CrashGameException(e.ToString());
+            }
         }
 
         void UpdateText()
         {
-            if(Text == null || LogList == null)
+            if(LogList == null)
                 return;
 
-            Text.Visible = true;
-            StringBuilder sb = Text.Message.Clear();
+            RTB.Start();
 
             foreach(LogMsg line in LogList)
             {
-                TimeSpan time = TimeSpan.FromSeconds(line.LoggedAtTick / 60);
+                TimeSpan time = TimeSpan.FromSeconds(line.ExpiresAt / 60);
 
-                sb.Color(Color.Gray).Append(time.ToString(@"hh\:mm\:ss")).Append("  ")
-                  .Color(new Color(55, 200, 155)).Append(line.CallerName).Append(": ")
-                  .Color(Color.White).Append(line.Message).Append('\n');
+                RTB.Color(Color.Gray).Text(time.ToString(@"hh\:mm\:ss")).Text("  ");
+                RTB.Color(new Color(55, 200, 155)).Text(line.CallerName).Text(": ");
+                RTB.Color(Color.White).Text(line.Message);
+
+                if(line.Counter > 1)
+                    RTB.Color(Color.Orange).Text(" x").Number(line.Counter);
+
+                RTB.CleanLine();
             }
 
-            SetUpdateMethods(UpdateFlags.UPDATE_AFTER_SIM, (LogList.Count > 0));
+            RTB.Finish(Text);
+
+            Text.Layout();
+
+            SetUpdateMethods(UpdateFlags.UPDATE_DRAW, LogList.Count > 0);
         }
 
-        public override void UpdateAfterSim(int tick)
+        public override void UpdateDraw()
         {
             if(LogList == null || LogList.Count == 0)
                 return;
 
-            // NOTE: not designed for this to be configurable per-message!
-            int messageLife = (Constants.TicksPerSecond * MessageExpireSeconds);
+            DrawTick++;
 
-            while(LogList.Count > 0 && (LogList.Peek().LoggedAtTick + messageLife) <= tick)
+            bool changed = false;
+
+            while(LogList.Count > 0 && LogList[0].ExpiresAt <= DrawTick)
             {
-                LogList.Dequeue();
+                var item = LogList[0];
+                if(item.Log && item.Counter > 1)
+                    Log.Info($"{item.CallerName}: {item.Message} (x{item.Counter})");
+
+                LogList.RemoveAt(0);
+                changed = true;
             }
 
-            UpdateText();
+            if(changed)
+                UpdateText();
+
+            Text.Draw(MyScreenSpaceLayer.AboveEverything, new Vector2(0, 0));
         }
     }
 }

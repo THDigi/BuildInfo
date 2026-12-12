@@ -108,7 +108,7 @@ namespace Digi.BuildInfo.Systems
                 }
 
                 if(LogEvents)
-                    DebugLog.PrintHUD(this, $"GUI Added: {name}; screens={string.Join("/", Screens)}", log: true);
+                    DebugLog.PrintHUD(this, $"<c:gray>GUI Added: {name}; screens={string.Join("/", Screens)}", log: true);
 
                 ScreenAdded?.Invoke(name);
             }
@@ -160,7 +160,7 @@ namespace Digi.BuildInfo.Systems
                 }
 
                 if(LogEvents)
-                    DebugLog.PrintHUD(this, $"GUI Removed: {name}; screens={string.Join("/", Screens)}", log: true);
+                    DebugLog.PrintHUD(this, $"<c:gray>GUI Removed: {name}; screens={string.Join("/", Screens)}", log: true);
 
                 ScreenRemoved?.Invoke(name);
             }
@@ -181,7 +181,7 @@ namespace Digi.BuildInfo.Systems
                 ActiveScreenChanged?.Invoke(prev, activeScreen);
 
                 if(LogEvents)
-                    DebugLog.PrintHUD(this, $"ActiveScreen changed: {activeScreen ?? "(null)"}", log: true);
+                    DebugLog.PrintHUD(this, $"<c:gray>ActiveScreen changed: {activeScreen ?? "(null)"}", log: true);
             }
         }
 
