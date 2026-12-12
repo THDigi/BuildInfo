@@ -6,6 +6,11 @@ namespace Digi.BuildInfo.Features
 {
     public class IconOverlays : ModComponent
     {
+#if true
+        public IconOverlays(BuildInfoMod main) : base(main) { }
+        public override void RegisterComponent() { }
+        public override void UnregisterComponent() { }
+#else
         public IconOverlays(BuildInfoMod main) : base(main)
         {
             SetupIcons(Main.Config.BlockIconOverlays.Value);
@@ -32,14 +37,15 @@ namespace Digi.BuildInfo.Features
 
         void SetupIcons(bool addIcon)
         {
-            string weightIcon = Path.Combine(Main.Session.ModContext.ModPath, @"Textures\IconOverlays\Weight.dds");
-            SetupGroup("ArmorHeavyCubeGroup", weightIcon, addIcon);
-            SetupGroup("ArmorHeavyRampGroup", weightIcon, addIcon);
-            SetupGroup("ArmorHeavyRampCornerGroup", weightIcon, addIcon);
-            SetupGroup("ArmorHeavyRoundGroup", weightIcon, addIcon);
-            SetupGroup("ArmorHeavySlopedCorners", weightIcon, addIcon);
-            SetupGroup("ArmorHeavyTransitionBlocks", weightIcon, addIcon);
-            SetupGroup("HeavyArmorPanelsGroup", weightIcon, addIcon);
+            // SE v211 now has weight icon
+            //string weightIcon = Path.Combine(Main.Session.ModContext.ModPath, @"Textures\IconOverlays\Weight.dds");
+            //SetupGroup("ArmorHeavyCubeGroup", weightIcon, addIcon);
+            //SetupGroup("ArmorHeavyRampGroup", weightIcon, addIcon);
+            //SetupGroup("ArmorHeavyRampCornerGroup", weightIcon, addIcon);
+            //SetupGroup("ArmorHeavyRoundGroup", weightIcon, addIcon);
+            //SetupGroup("ArmorHeavySlopedCorners", weightIcon, addIcon);
+            //SetupGroup("ArmorHeavyTransitionBlocks", weightIcon, addIcon);
+            //SetupGroup("HeavyArmorPanelsGroup", weightIcon, addIcon);
 
             //string featherIcon = Path.Combine(Main.Session.ModContext.ModPath, @"Textures\IconOverlays\Feather.dds");
             //SetupGroup("ArmorLightCubeGroup", featherIcon, addIcon);
@@ -93,5 +99,6 @@ namespace Digi.BuildInfo.Features
                 // NOTE: these icons refresh in realtime in G-menu and right side info, but do not in toolbar
             }
         }
+#endif
     }
 }
