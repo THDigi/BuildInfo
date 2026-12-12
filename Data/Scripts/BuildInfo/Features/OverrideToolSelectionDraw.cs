@@ -38,7 +38,7 @@ namespace Digi.BuildInfo.Features
         readonly MyStringId SelectionCornerMaterial = Constants.Mat_LaserDot;
         const BlendType SelectionBlendType = BlendType.PostPP;
 
-        bool eventHooked;
+        bool EventHooked;
 
         BlockSelectInfo BlockSelectInfo = new BlockSelectInfo();
         Vector4? ColorCache = null;
@@ -49,7 +49,7 @@ namespace Digi.BuildInfo.Features
             UpdateOrder = -490; // for Draw() mainly, to always render first (and therefore, under)
 
             MyEntities.OnEntityCreate += EntityCreated;
-            eventHooked = true;
+            EventHooked = true;
         }
 
         public override void RegisterComponent()
@@ -73,15 +73,15 @@ namespace Digi.BuildInfo.Features
         {
             SetUpdateMethods(UpdateFlags.UPDATE_DRAW, (newValue && Main.EquipmentMonitor.AimedBlock != null));
 
-            if(eventHooked && !newValue)
+            if(EventHooked && !newValue)
             {
                 MyEntities.OnEntityCreate -= EntityCreated;
-                eventHooked = false;
+                EventHooked = false;
             }
-            else if(!eventHooked && newValue)
+            else if(!EventHooked && newValue)
             {
                 MyEntities.OnEntityCreate += EntityCreated;
-                eventHooked = true;
+                EventHooked = true;
             }
         }
 
@@ -89,11 +89,29 @@ namespace Digi.BuildInfo.Features
         {
             try
             {
-                // disable vanilla selection box
-                if(ent is IMyEngineerToolBase && ent?.Render?.GetType().Name == "MyRenderComponentEngineerTool")
+                var tool = ent as IMyEngineerToolBase;
+                if(tool == null)
+                    return;
+
+                var localChar = MyAPIGateway.Session?.Player?.Character;
+                if(localChar == null)
+                    return;
+
+                if(tool.Render?.GetType().Name == "MyRenderComponentEngineerTool")
                 {
-                    ent.Components.Remove<MyRenderComponentBase>();
-                    ent.Render = new MyRenderComponent();
+                    // disable vanilla selection box... which also breaks the optimized subpart parenting
+                    var prevRender = tool.Render;
+                    tool.Components.Remove<MyRenderComponentBase>();
+                    tool.Render = new MyRenderComponent();
+
+                    // HACK: fix for grinder blade vanishing
+                    if(tool is IMyAngleGrinder)
+                    {
+                        ent.AddedToScene += (e) =>
+                        {
+                            prevRender.AddRenderObjects();
+                        };
+                    }
                 }
             }
             catch(Exception e)
