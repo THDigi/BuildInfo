@@ -10,14 +10,11 @@ using Digi.BuildInfo.VanillaData;
 using Draygo.API;
 using Sandbox.Definitions;
 using Sandbox.Game;
-using Sandbox.Game.Components;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using VRage;
 using VRage.Collections;
 using VRage.Game;
-using VRage.Game.Entity.UseObject;
-using VRage.Game.ModAPI;
 using VRage.Library.Utils;
 using VRage.Serialization;
 using VRage.Utils;
@@ -31,9 +28,9 @@ namespace Digi.BuildInfo.Features.GUI
 {
     public class ServerInfoMenu : Menu
     {
-        const string NewSettingTag = "NEW:"; // internal data, not visible; use this to tag new settings which will get the below symbol visually
-        const string NewSettingVisual = "*<reset>";
-        const string NewSettingSummary = NewSettingVisual + " new settings in SE v1.209\n";
+        static readonly int GameVersion = MyAPIGateway.Session.Version.Minor;
+        static readonly string NewSettingMarker = "*<reset>";
+        static readonly string NewSettingSummary = $"{NewSettingMarker} new settings in SE v1.{GameVersion}\n";
 
         const string UndisclosedSettingsList = "\n- SyncDistance" +
                                                "\n- OptimalSpawnDistance" +
@@ -49,6 +46,9 @@ namespace Digi.BuildInfo.Features.GUI
         #region Window design
         void GenerateMenuContents()
         {
+            if(TmpTooltip == null)
+                TmpTooltip = new StringBuilder(512);
+
             ResetFormat();
             AppendSettings();
             //StringBuilder sb = NextColumn();
@@ -91,7 +91,7 @@ namespace Digi.BuildInfo.Features.GUI
 
                 // unknown purpose, used in MySpaceRespawnComponent.UpdateBeforeSimulation()
                 //PrintSetting(sb, nameof(settings.UpdateRespawnDictionary), settings.UpdateRespawnDictionary, DefaultSettings.UpdateRespawnDictionary, false,
-                //    "UpdateRespawnDictionary", "", () => settings.EnableMatchComponent);
+                //    "UpdateRespawnDictionary", "", () => settings.EnableMatchComponent, addedInGameVersion: 203);
                 KnownFields.Add("UpdateRespawnDictionary");
 
                 // obsolete/unused
@@ -192,15 +192,18 @@ namespace Digi.BuildInfo.Features.GUI
             //PrintDSSetting(sb, dsConfig?.ConsoleCompatibility, dsConfigDefault.ConsoleCompatibility,
             //    "Console Compatibility", null);
             PrintSetting(sb, nameof(settings.BlueprintShare), settings.BlueprintShare, DefaultSettings.BlueprintShare, false,
-                "Blueprint Share", "Allows players to send local blueprints to a specific player in this server using the blueprint menu (F10).");
+                "Blueprint Share", "Allows players to send local blueprints to a specific player in this server using the blueprint menu (F10).",
+                addedInGameVersion: 203);
+
             PrintFormattedNumber(sb, nameof(settings.BlueprintShareTimeout), settings.BlueprintShareTimeout, DefaultSettings.BlueprintShareTimeout, false,
                 "Blueprint Share Timeout", " sec", "Time until player can send another blueprint.",
-                GrayIfFalse(settings.BlueprintShare), valueForZero: FalseValue);
+                GrayIfFalse(settings.BlueprintShare), valueForZero: FalseValue, addedInGameVersion: 203);
 
             //Header(sb, "Chat");
 
             PrintSetting(sb, nameof(settings.MaxHudChatMessageCount), settings.MaxHudChatMessageCount, DefaultSettings.MaxHudChatMessageCount, false,
-                "Max messages in HUD chat", "Maximum number of messages displayed in HUD chat");
+                "Max messages in HUD chat", "Maximum number of messages displayed in HUD chat",
+                addedInGameVersion: 205);
             PrintSetting(sb, nameof(settings.OffensiveWordsFiltering), settings.OffensiveWordsFiltering, DefaultSettings.OffensiveWordsFiltering, false,
                 "Offensive Words Filtering", "Filter offensive words from all input methods.");
             //PrintDSSetting(sb, dsConfig?.ChatAntiSpamEnabled, dsConfigDefault.ChatAntiSpamEnabled,
@@ -225,15 +228,12 @@ namespace Digi.BuildInfo.Features.GUI
             // unsure what remote does but currently it's identical regardless
             ExperimentalReason reasons = MyAPIGateway.Session.SessionSettings.GetExperimentalReason(remote: false);
 
-            // no longer a thing since 206
-            //if(MyAPIGateway.Session.Mods.Count > 0)
-            //    reasons |= ExperimentalReason.Mods;
-
             foreach(ExperimentalReason reason in MyEnum<ExperimentalReason>.Values)
             {
                 if(reason == ExperimentalReason.ReasonMax // these are just all flags enabled, not useful here
-                || reason == ExperimentalReason.ExperimentalTurnedOnInConfiguration) // not assigned in this getter, only in MySession.GetSettingsExperimentalReason()
-                    continue;
+                || reason == ExperimentalReason.ExperimentalTurnedOnInConfiguration // not assigned in this getter, only in MySession.GetSettingsExperimentalReason()
+                || reason == ExperimentalReason.Mods // mods were removed from experimental in 206
+                ) continue;
 
                 bool? on = (reasons & reason) != 0;
                 if(reason == ExperimentalReason.Plugins
@@ -244,7 +244,6 @@ namespace Digi.BuildInfo.Features.GUI
                 switch(reason)
                 {
                     // HACK: hardcodedly filled in details from GetExperimentalReason() and GetSettingsExperimentalReason()
-                    case ExperimentalReason.Mods: name = "Mods present"; break;
                     case ExperimentalReason.Plugins: name = "DS plugins active"; break;
                     case ExperimentalReason.InsufficientHardware: name = "DS insufficient hardware"; break;
                     case ExperimentalReason.ExperimentalMode: name = "Experimental mode forced on"; break;
@@ -301,13 +300,13 @@ namespace Digi.BuildInfo.Features.GUI
             PrintFormattedNumber(sb, string.Empty, MyPerGameSettings.CharacterGravityMultiplier, Hardcoded.DefaultCharacterGravityMultiplier, false,
                 "Character Gravity Multiplier", "x", "Gravity acceleration is multiplied by this value only for characters." + TooltipSettingModdable);
 
-#if !(VERSION_200 || VERSION_201 || VERSION_202 || VERSION_203 || VERSION_204 || VERSION_205 || VERSION_206) // HACK: backwards compatible
             PrintSetting(sb, nameof(settings.EnableSurvivalBuffs), settings.EnableSurvivalBuffs, DefaultSettings.EnableSurvivalBuffs, false,
-                "Enable Survival Buffs", "Enable buffs and enhancements which player characters earn over time. These benefits are lost if the player respawns.");
+                "Enable Survival Buffs", "Enable buffs and enhancements which player characters earn over time. These benefits are lost if the player respawns.",
+                addedInGameVersion: 207);
 
             PrintSetting(sb, nameof(settings.EnableReducedStatsOnRespawn), settings.EnableReducedStatsOnRespawn, DefaultSettings.EnableReducedStatsOnRespawn, false,
-                "Enable Reduced Stats", "Upon respawning, all players will have their health, oxygen, gas tank levels, and other stats set to critically low levels.");
-#endif
+                "Enable Reduced Stats", "Upon respawning, all players will have their health, oxygen, gas tank levels, and other stats set to critically low levels.",
+                addedInGameVersion: 207);
         }
 
         void Section_Respawn(StringBuilder sb)
@@ -316,18 +315,25 @@ namespace Digi.BuildInfo.Features.GUI
 
             PrintSetting(sb, nameof(settings.PermanentDeath), settings.PermanentDeath, DefaultSettings.PermanentDeath, true,
                 "Permanent Death", "If enabled and you cannot respawn at a medical room you will respawn as a new identity, losing ownership of everything you had.");
+
             PrintSetting(sb, nameof(settings.EnableAutorespawn), settings.EnableAutorespawn, DefaultSettings.EnableAutorespawn, false,
                 "Auto-respawn", "Enables automatic respawn at nearest available respawn point.");
+
             PrintSetting(sb, nameof(settings.StartInRespawnScreen), settings.StartInRespawnScreen, DefaultSettings.StartInRespawnScreen, false,
                 "Start in respawn screen");
+
             PrintSetting(sb, nameof(settings.EnableSpaceSuitRespawn), settings.EnableSpaceSuitRespawn, DefaultSettings.EnableSpaceSuitRespawn, false,
-                "Space Suit Spawn", "Enables player to spawn in space suit");
+                "Space Suit Spawn", "Enables player to spawn in space suit",
+                addedInGameVersion: 202);
+
             PrintSetting(sb, nameof(settings.EnableRespawnShips), settings.EnableRespawnShips, DefaultSettings.EnableRespawnShips, true,
                 "Respawn Ships", "Enables respawn ships.");
+
             PrintFormattedNumber(sb, nameof(settings.SpawnShipTimeMultiplier), settings.SpawnShipTimeMultiplier, DefaultSettings.SpawnShipTimeMultiplier, true,
                 "Respawn Ship Cooldown Multiplier", "x", "A multiplier to how frequent you can summon a new respawn ship again." +
                                                          "\nEach respawn ship has its own timer, however for planet spawns the shortest cooldown is used.",
                 GrayIfFalse(settings.EnableRespawnShips), valueForZero: FalseValue);
+
             PrintSetting(sb, nameof(settings.RespawnShipDelete), settings.RespawnShipDelete, DefaultSettings.RespawnShipDelete, true,
                 "Remove Respawn Ships on Logoff", "When enabled, respawn ship is removed after player logout.",
                 GrayIfFalse(settings.EnableRespawnShips));
@@ -349,9 +355,10 @@ namespace Digi.BuildInfo.Features.GUI
             else
             {
                 PrintFormattedNumber(sb, string.Empty, envDef.LargeShipMaxSpeed, DefaultEnvDef.LargeShipMaxSpeed, false,
-                    "Largegrid max speed", " m/s", "Max speed that largegrid ships can move at." + ShipSpeedTooltipAdd);
+                    "LargeGrid max speed", " m/s", "Max speed that largegrid ships can move at." + ShipSpeedTooltipAdd);
+
                 PrintFormattedNumber(sb, string.Empty, envDef.SmallShipMaxSpeed, DefaultEnvDef.SmallShipMaxSpeed, false,
-                    "Smallgrid max speed", " m/s", "Max speed that smallgrid ships can move at." + ShipSpeedTooltipAdd);
+                    "SmallGrid max speed", " m/s", "Max speed that smallgrid ships can move at." + ShipSpeedTooltipAdd);
             }
 
             if(envDef.LargeShipMaxAngularSpeed == envDef.SmallShipMaxAngularSpeed)
@@ -362,48 +369,70 @@ namespace Digi.BuildInfo.Features.GUI
             else
             {
                 PrintFormattedNumber(sb, string.Empty, envDef.LargeShipMaxAngularSpeed, DefaultEnvDef.LargeShipMaxAngularSpeed, false,
-                    "Largegrid max rotation speed", " deg/s", "Max speed that largegrid ships can rotate at.");
+                    "LargeGrid max rotation speed", " deg/s", "Max speed that largegrid ships can rotate at.");
+
                 PrintFormattedNumber(sb, string.Empty, envDef.SmallShipMaxAngularSpeed, DefaultEnvDef.SmallShipMaxAngularSpeed, false,
-                    "Smallgrid max rotation speed", " deg/s", "Max speed that smallgrid ships can rotate at.");
+                    "SmallGrid max rotation speed", " deg/s", "Max speed that smallgrid ships can rotate at.");
             }
 
             PrintSetting(sb, nameof(settings.EnableResearch), settings.EnableResearch, DefaultSettings.EnableResearch, true,
                 "Progression", "If enabled, blocks must be unlocked by building other blocks.\nSee progression tab in toolbar config menu.");
+
             PrintSetting(sb, nameof(settings.EnableTurretsFriendlyFire), settings.EnableTurretsFriendlyFire, DefaultSettings.EnableTurretsFriendlyFire, true,
                 "Rocket self-damage", "Whether rockets can damage the ship they're fired from (attached grids included).");
+
             PrintSetting(sb, nameof(settings.DestructibleBlocks), settings.DestructibleBlocks, DefaultSettings.DestructibleBlocks, true,
                 "Destructible blocks", "Allows blocks to be destroyed.");
+
             PrintSetting(sb, nameof(settings.AdjustableMaxVehicleSpeed), settings.AdjustableMaxVehicleSpeed, DefaultSettings.AdjustableMaxVehicleSpeed, false,
                 "Adjustable suspension speed limit", "Whether the speed limit slider is visible in terminal of suspension blocks.");
+
             PrintSetting(sb, nameof(settings.StationVoxelSupport), settings.StationVoxelSupport, DefaultSettings.StationVoxelSupport, true,
                 "Maintain static on split", "By enabling this option grids will no longer turn dynamic when disconnected from static grids." + TooltipOriginalName("WorldSettings_StationVoxelSupport"));
+
             PrintSetting(sb, nameof(settings.EnableConvertToStation), settings.EnableConvertToStation, DefaultSettings.EnableConvertToStation, true,
                 "Allow convert to station", "Adds the 'Convert to Station' button in grids' Info tab in the Terminal.\n" +
                                             "Also allows pasted static grids to remain static even if not touching any voxel.");
+
             PrintSetting(sb, nameof(settings.ThrusterDamage), settings.ThrusterDamage, DefaultSettings.ThrusterDamage, true,
                 "Thruster Damage", "Thruster blocks damage blocks and living things in their flame path.");
+
             PrintSetting(sb, nameof(settings.EnableSubgridDamage), settings.EnableSubgridDamage, DefaultSettings.EnableSubgridDamage, false,
                 "Sub-Grid Physical Damage", "Allows physically connected grids to damage eachother from physical forces.");
+
             PrintSetting(sb, nameof(settings.EnableToolShake), settings.EnableToolShake, DefaultSettings.EnableToolShake, true,
                 "Tool Shake", "Ship drills move the ship while mining and ship grinders move both the tool's ship and the grinded ship." +
                               "\nCamera shake is present regardless of this setting.");
+
             PrintSetting(sb, nameof(settings.EnableIngameScripts), settings.EnableIngameScripts, DefaultSettings.EnableIngameScripts, true,
                 "Programmable Block Scripts", "Allows players to use scripts in programmable block (decoration otherwise).");
+
             PrintSetting(sb, nameof(settings.EnableScripterRole), settings.EnableScripterRole, DefaultSettings.EnableScripterRole, true,
                 "Scripter Role", "Adds a Scripter role, only Scripters and higher ranks will be able to paste and modify scripts in programmable blocks.",
                 GrayIfFalse(settings.EnableIngameScripts));
+
             PrintFormattedNumber(sb, nameof(settings.BroadcastControllerMaxOfflineTransmitDistance), settings.BroadcastControllerMaxOfflineTransmitDistance, DefaultSettings.BroadcastControllerMaxOfflineTransmitDistance, false,
-                "Broadcast Controller Offline Range", " m", "The maximum range for Broadcast Controller blocks that have offline owners.");
+                "Broadcast Controller Offline Range", " m", "The maximum range for Broadcast Controller blocks that have offline owners.",
+                addedInGameVersion: 204);
+
             PrintSetting(sb, nameof(settings.EnableSupergridding), settings.EnableSupergridding, DefaultSettings.EnableSupergridding, false,
                 "Supergridding", "Allows supergridding exploit to be used (placing block on wrong size grid, e.g. jumpdrive on smallgrid).");
+
             PrintSetting(sb, nameof(settings.EnableOrca), settings.EnableOrca, DefaultSettings.EnableOrca, false,
-                "Advanced ORCA algorithm", "Enable advanced Optimal Reciprocal Collision Avoidance algorithm.");
+                "Advanced ORCA algorithm", "Enable advanced Optimal Reciprocal Collision Avoidance algorithm.",
+                addedInGameVersion: 202);
+
             PrintSetting(sb, nameof(settings.EnableShareInertiaTensor), settings.EnableShareInertiaTensor, DefaultSettings.EnableShareInertiaTensor, true,
-                 "Allow 'Share Inertia Tensor'", "Allows the use of 'Share Inertia Tensor' on mechanical connection blocks.\nIf turned off it will force the setting off on all existing blocks too.");
+                 "Allow 'Share Inertia Tensor'", "Allows the use of 'Share Inertia Tensor' on mechanical connection blocks.\nIf turned off it will force the setting off on all existing blocks too.",
+                 addedInGameVersion: 206);
+
             PrintSetting(sb, nameof(settings.EnableUnsafePistonImpulses), settings.EnableUnsafePistonImpulses, DefaultSettings.EnableUnsafePistonImpulses, true,
-                 "Allow Unsafe Piston Impulses", "Allows pistons to use forces past the safe amount.\nIf turned off it will cap on all existing blocks too.");
+                 "Allow Unsafe Piston Impulses", "Allows pistons to use forces past the safe amount.\nIf turned off it will cap on all existing blocks too.",
+                 addedInGameVersion: 206);
+
             PrintSetting(sb, nameof(settings.EnableUnsafeRotorTorques), settings.EnableUnsafeRotorTorques, DefaultSettings.EnableUnsafeRotorTorques, true,
-                 "Allow Unsafe Rotor Torques", "Allows rotors/hinges to use torques past the safe amount.\nIf turned off it will cap on all existing blocks too.");
+                 "Allow Unsafe Rotor Torques", "Allows rotors/hinges to use torques past the safe amount.\nIf turned off it will cap on all existing blocks too.",
+                 addedInGameVersion: 206);
         }
 
         void Section_GridStorage(StringBuilder sb)
@@ -416,54 +445,55 @@ namespace Digi.BuildInfo.Features.GUI
 
             PrintSetting(sb, nameof(settings.GridStorageMaxPerPlayer), settings.GridStorageMaxPerPlayer, DefaultSettings.GridStorageMaxPerPlayer, false,
                 "Max Stored Ships", "The maximum number of ships a player can send to storage using a Services Terminal." +
-                                                    "\nSet to 0 to disable grid storage in the world.");
+                                                    "\nSet to 0 to disable grid storage in the world.",
+                addedInGameVersion: 209);
 
             PrintSetting(sb, nameof(settings.GridStorageCombatCooldown), settings.GridStorageCombatCooldown, DefaultSettings.GridStorageCombatCooldown, false,
-                NewSettingTag + "Combat Cooldown", "Seconds for the grid to not receive damage or grinding in order to be allowed to be stored. 0 disables this limitation.",
-                GrayIfFalse(canStoreGrids));
+                "Combat Cooldown", "Seconds for the grid to not receive damage or grinding in order to be allowed to be stored. 0 disables this limitation.",
+                GrayIfFalse(canStoreGrids), addedInGameVersion: 210);
 
             PrintSetting(sb, nameof(settings.GridStorageAllowsInventory), settings.GridStorageAllowsInventory, DefaultSettings.GridStorageAllowsInventory, false,
                 "Allow Items in Stored Grids", "When enabled, grids sent to storage are allowed to have items in their inventory.",
-                GrayIfFalse(canStoreGrids));
+                GrayIfFalse(canStoreGrids), addedInGameVersion: 209);
 
             PrintSetting(sb, nameof(settings.GridStorageMinutesPerPCU), settings.GridStorageMinutesPerPCU, DefaultSettings.GridStorageMinutesPerPCU, false,
                 "Retrieval Minutes Per PCU", "How many minutes each PCU point will add to the retrieval time." + RetrievalFormula,
-                GrayIfFalse(canStoreGrids));
+                GrayIfFalse(canStoreGrids), addedInGameVersion: 209);
 
             PrintSetting(sb, nameof(settings.GridStorageMinutesPerKm), settings.GridStorageMinutesPerKm, DefaultSettings.GridStorageMinutesPerKm, false,
-                NewSettingTag + "Minutes Per Km", "Minutes added to retrieval per kilometer from original storage location." + RetrievalFormula,
-                GrayIfFalse(canStoreGrids));
+                "Minutes Per Km", "Minutes added to retrieval per kilometer from original storage location." + RetrievalFormula,
+                GrayIfFalse(canStoreGrids), addedInGameVersion: 210);
 
             PrintFormattedNumber(sb, nameof(settings.GridStorageRetrievalTimeMinMinutes), settings.GridStorageRetrievalTimeMinMinutes, DefaultSettings.GridStorageRetrievalTimeMinMinutes, false,
                 "Retrieval Minimum Time", "min", "Starting amount of minutes for retrieval before PCU, but the final time can be lower than this from the divider. " + RetrievalFormula,
-                GrayIfFalse(canStoreGrids));
+                GrayIfFalse(canStoreGrids), addedInGameVersion: 209);
 
             PrintSetting(sb, nameof(settings.GridStorageRetrievalTimeMultiplier), settings.GridStorageRetrievalTimeMultiplier, DefaultSettings.GridStorageRetrievalTimeMultiplier, false,
                 "Retrieval Time Multiplier", "Multiplies the calculated time to retrieve by this number." +
                                              "\nIf this is 0 or negative, the retrieval is instant." + RetrievalFormula,
-                GrayIfFalse(canStoreGrids));
+                GrayIfFalse(canStoreGrids), addedInGameVersion: 209);
 
             PrintFormattedNumber(sb, nameof(settings.GridStorageRetrievalTimeMaxMinutes), settings.GridStorageRetrievalTimeMaxMinutes, DefaultSettings.GridStorageRetrievalTimeMaxMinutes, false,
                 "Retrieval Maximum Time", "min", "The calculated retrieval time is capped to this many minutes (not affected by the divider).",
-                GrayIfFalse(canStoreGrids));
+                GrayIfFalse(canStoreGrids), addedInGameVersion: 209);
 
             PrintSetting(sb, nameof(settings.GridStorageMaxDistance), settings.GridStorageMaxDistance, DefaultSettings.GridStorageMaxDistance, false,
-                NewSettingTag + "Max Retrieve Distance", "Maximum distance in meters a Services Terminal can be from the original storage location to retrieve a grid. Set to 0 to disable.",
-                GrayIfFalse(canStoreGrids));
+                "Max Retrieve Distance", "Maximum distance in meters a Services Terminal can be from the original storage location to retrieve a grid. Set to 0 to disable.",
+                GrayIfFalse(canStoreGrids), addedInGameVersion: 210);
 
             PrintSetting(sb, nameof(settings.GridStorageQueueLimit), settings.GridStorageQueueLimit, DefaultSettings.GridStorageQueueLimit, false,
                 "Retrieval Max Queue", "Maximum amount of concurrent retrieval orders per-player.",
-                GrayIfFalse(canStoreGrids));
+                GrayIfFalse(canStoreGrids), addedInGameVersion: 209);
 
             PrintSetting(sb, nameof(settings.GridStorageExpediteCostPerSecond), settings.GridStorageExpediteCostPerSecond, DefaultSettings.GridStorageExpediteCostPerSecond, false,
                 "Expedite Cost Per Second", "Credits cost per remaining second for the 'expedite' feature." +
                                             "\nExpedite can only be used once per retrieval.",
-                GrayIfFalse(canStoreGrids));
+                GrayIfFalse(canStoreGrids), addedInGameVersion: 209);
 
             PrintSetting(sb, nameof(settings.GridStorageExpediteFactor), settings.GridStorageExpediteFactor, DefaultSettings.GridStorageExpediteFactor, false,
                 "Expedite Factor", "Remaining time to retrieve a grid is multiplied by this value when a player uses the 'expedite' feature." +
                                    "\nExpedite can only be used once per retrieval.",
-                GrayIfFalse(canStoreGrids));
+                GrayIfFalse(canStoreGrids), addedInGameVersion: 209);
 #endif
         }
 
@@ -473,24 +503,32 @@ namespace Digi.BuildInfo.Features.GUI
 
             PrintFormattedNumber(sb, nameof(settings.BlocksInventorySizeMultiplier), settings.BlocksInventorySizeMultiplier, DefaultSettings.BlocksInventorySizeMultiplier, true,
                 "Block Inventory", "x", "Multiplier for block inventory sizes.\nNOTE: Cargo mass gets inversely multiplied meaning a full ship is roughly the same mass regardless of this multiplier.");
+
             PrintFormattedNumber(sb, nameof(settings.InventorySizeMultiplier), settings.InventorySizeMultiplier, DefaultSettings.InventorySizeMultiplier, true,
                 "Character Inventory", "x", "Multiplier for character inventory size.");
-#if !(VERSION_200 || VERSION_201 || VERSION_202 || VERSION_203 || VERSION_204 || VERSION_205 || VERSION_206) // HACK: backwards compatible
+
             PrintFormattedNumber(sb, nameof(settings.FoodConsumptionRate), settings.FoodConsumptionRate, DefaultSettings.FoodConsumptionRate, true,
-                "Food Consumption Rate", "x", "This value impacts how quickly the player becomes hungry, as well as how quickly food production occurs.");
-#endif
+                "Food Consumption Rate", "x", "This value impacts how quickly the player becomes hungry, as well as how quickly food production occurs.",
+                addedInGameVersion: 207);
+
             PrintFormattedNumber(sb, nameof(settings.WelderSpeedMultiplier), settings.WelderSpeedMultiplier, DefaultSettings.WelderSpeedMultiplier, true,
                 "Welding", "x", "Speed multiplier for welding (both hand and ship).");
+
             PrintFormattedNumber(sb, nameof(settings.GrinderSpeedMultiplier), settings.GrinderSpeedMultiplier, DefaultSettings.GrinderSpeedMultiplier, true,
                 "Grinding", "x", "Speed multiplier for grinding friendly blocks (both hand and ship).");
+
             PrintFormattedNumber(sb, nameof(settings.HackSpeedMultiplier), settings.HackSpeedMultiplier, DefaultSettings.HackSpeedMultiplier, true,
                 "Hacking", "x", "Speed multiplier for grinding enemy blocks (both hand and ship).");
+
             PrintFormattedNumber(sb, nameof(settings.HarvestRatioMultiplier), settings.HarvestRatioMultiplier, DefaultSettings.HarvestRatioMultiplier, false,
                 "Mining", "x", "Harvest multiplier for drilling voxels (both hand and ship).");
+
             PrintFormattedNumber(sb, nameof(settings.AssemblerEfficiencyMultiplier), settings.AssemblerEfficiencyMultiplier, DefaultSettings.AssemblerEfficiencyMultiplier, true,
                 "Assembler Efficiency", "x", "Higher multiplier means less resources necessary for crafting things in assemblers and survival kits.");
+
             PrintFormattedNumber(sb, nameof(settings.AssemblerSpeedMultiplier), settings.AssemblerSpeedMultiplier, DefaultSettings.AssemblerSpeedMultiplier, true,
                 "Assembler Speed", "x", "Speed multiplier for reducing all assembler crafting times, including survival kit.");
+
             PrintFormattedNumber(sb, nameof(settings.RefinerySpeedMultiplier), settings.RefinerySpeedMultiplier, DefaultSettings.RefinerySpeedMultiplier, true,
                 "Refinery Speed", "x", "Speed multiplier for all refineries.");
         }
@@ -507,8 +545,10 @@ namespace Digi.BuildInfo.Features.GUI
                 string defVal = DefaultSettings.EnableSunRotation && DefaultSettings.SunRotationIntervalMinutes != 0 ? DefaultSettings.SunRotationIntervalMinutes.ToString(NumberFormat) : FalseValue;
                 PrintSetting(sb, $"{nameof(settings.EnableSunRotation)} and {nameof(settings.SunRotationIntervalMinutes)}", val, defVal, true,
                     "Sun Rotation", "Whether the Sun rotates in the skybox around the world, otherwise it's static.");
+
                 //PrintSetting(sb, nameof(settings.EnableSunRotation), settings.EnableSunRotation, DefaultSettings.EnableSunRotation, true,
                 //    "Sun Rotation", "Sun rotates in skybox based on sun rotation interval setting.");
+
                 //PrintFormattedNumber(sb, nameof(settings.SunRotationIntervalMinutes), settings.SunRotationIntervalMinutes, DefaultSettings.SunRotationIntervalMinutes, true,
                 //    "Sun Rotation Interval", " min", "Defines interval of one rotation of the sun.",
                 //    GrayIfFalse(settings.EnableSunRotation));
@@ -517,27 +557,38 @@ namespace Digi.BuildInfo.Features.GUI
             PrintSetting(sb, nameof(settings.RealisticSound), settings.RealisticSound, DefaultSettings.RealisticSound, true,
                 "Realistic Sound", "Enables sounds to be muffled or not heard at all depending on the medium sound travels through (air, contact, void)" +
                                    "\nOff is arcade sound mode, sounds can be heard clear regardless.");
+
             PrintSetting(sb, nameof(settings.EnableOxygen), settings.EnableOxygen, DefaultSettings.EnableOxygen, true,
                 "Oxygen", "Enables oxygen in the world.");
+
             PrintSetting(sb, nameof(settings.EnableOxygenPressurization), settings.EnableOxygenPressurization, DefaultSettings.EnableOxygenPressurization, true,
                 "Airtightness", "Enables grids interiors to be processed for airtightness (requires oxygen to be enabled)",
                 GrayIfFalse(settings.EnableOxygen));
+
             PrintFormattedNumber(sb, nameof(settings.WorldSizeKm), settings.WorldSizeKm, DefaultSettings.WorldSizeKm, true,
                 "Space Boundary", " km", "Defines how far you can go outwards from center of the map." + TooltipOriginalName("ServerDetails_WorldSizeKm"), valueForZero: FalseValue);
+
             PrintSetting(sb, nameof(settings.WeatherSystem), settings.WeatherSystem, DefaultSettings.WeatherSystem, false,
                 "Automatic Weather System", "Enable automatic weather generation on planets.");
+
             PrintSetting(sb, nameof(settings.EnvironmentHostility), settings.EnvironmentHostility, DefaultSettings.EnvironmentHostility, true,
                 "Meteorite Showers", $"Enables meteorites, available difficulties: {string.Join(", ", Enum.GetNames(typeof(MyEnvironmentHostilityEnum)))}" + TooltipOriginalName("WorldSettings_EnvironmentHostility"));
-#if !(VERSION_200 || VERSION_201 || VERSION_202 || VERSION_203 || VERSION_204 || VERSION_205 || VERSION_206) // HACK: backwards compatible
+
             PrintSetting(sb, nameof(settings.EnableRadiation), settings.EnableRadiation, DefaultSettings.EnableRadiation, false,
-                "Enable Radiation", "Enable radiation hazards.");
+                "Enable Radiation", "Enable radiation hazards.",
+                addedInGameVersion: 207);
+
             PrintSetting(sb, nameof(settings.SolarRadiationIntensity), settings.SolarRadiationIntensity, DefaultSettings.SolarRadiationIntensity, false,
-                "Solar Radiation Intensity", "A multiplier for the amount of radiation gained in space from sun exposure.");
-#endif
+                "Solar Radiation Intensity", "A multiplier for the amount of radiation gained in space from sun exposure.",
+                addedInGameVersion: 207);
+
             PrintSetting(sb, nameof(settings.WeatherLightingDamage), settings.WeatherLightingDamage, DefaultSettings.WeatherLightingDamage, false,
-                "Enable lightning damage", "Lightning strikes from weather can damage grids.");
+                "Enable lightning damage", "Lightning strikes from weather can damage grids.",
+                addedInGameVersion: 204);
+
             PrintSetting(sb, nameof(settings.EnableVoxelDestruction), settings.EnableVoxelDestruction, DefaultSettings.EnableVoxelDestruction, true,
                 "Voxel Destruction", "Enables voxel destructions.");
+
             PrintSetting(sb, nameof(settings.ProceduralSeed), settings.ProceduralSeed, DefaultSettings.ProceduralSeed, false,
                 "Procedural Content Seed", "Defines unique starting seed for the procedurally generated content (voxels and encounters).");
 
@@ -546,11 +597,14 @@ namespace Digi.BuildInfo.Features.GUI
                 "Voxel Generator Version", "Voxel generator determines what shapes voxels have for a given seed number." +
                                            GeneratorVersioning,
                 GrayIfFalse(proceduralAsteroids));
+
             PrintSetting(sb, nameof(settings.ProceduralDensity), settings.ProceduralDensity, DefaultSettings.ProceduralDensity, true,
                 "Procedural Asteroids Density", "Defines density of the procedurally generated asteroids.");
+
             PrintSetting(sb, nameof(settings.DepositsCountCoefficient), settings.DepositsCountCoefficient, DefaultSettings.DepositsCountCoefficient, false,
                 "Deposits Count Coefficient", "Resource deposits count coefficient for generated world content (voxel generator v3 or higher).",
                 GrayIfFalse(proceduralAsteroids && settings.VoxelGeneratorVersion >= 3));
+
             PrintSetting(sb, nameof(settings.DepositSizeDenominator), settings.DepositSizeDenominator, DefaultSettings.DepositSizeDenominator, false,
                 "Deposit Size Denominator", "Resource deposit size denominator for generated world content (voxel generator v3 or higher).",
                 GrayIfFalse(proceduralAsteroids && settings.VoxelGeneratorVersion >= 3));
@@ -573,13 +627,16 @@ namespace Digi.BuildInfo.Features.GUI
                 "Economy Update Frequency", " min", "Time between two economy updates (station contracts, etc)" +
                                                     (ShowInternal ? "\nNote: internal setting is in seconds, this is shown in minutes for readability." : ""),
                 GrayIfFalse(economyOn));
+
             PrintSetting(sb, nameof(settings.EnableBountyContracts), settings.EnableBountyContracts, DefaultSettings.EnableBountyContracts, false,
                 "Kill Contracts on Players", "If trading outposts generate kill contracts against players that are friends with the pirate faction.",
                 GrayIfFalse(economyOn));
+
             PrintSetting(sb, nameof(settings.TradeFactionsCount), settings.TradeFactionsCount, DefaultSettings.TradeFactionsCount, false,
                 "Trade Factions", "The number of NPC factions for trade stations generated on the start of the world." +
                                   "\nYou need to find one of their grids to see the faction in the factions menu.",
                 GrayIfFalse(economyOn));
+
             PrintFormattedNumber(sb, nameof(settings.StationsDistanceInnerRadius), settings.StationsDistanceInnerRadius / 1000d, DefaultSettings.StationsDistanceInnerRadius / 1000d, false,
                 "Trade Space Stations", "km", "The inner radius around 0,0,0 where trading space stations (with safezones) can spawn." +
                                                "\nDoes not affect planet-bound stations (surface Outposts and Orbital stations)." +
@@ -599,10 +656,9 @@ namespace Digi.BuildInfo.Features.GUI
                 //    "Stations Outer Radius End", "m", "The outer radius [m] (center is in 0,0,0), where stations can spawn. Does not affect planet-bound stations (surface Outposts and Orbital stations).");
             }
 
-#if !(VERSION_200 || VERSION_201 || VERSION_202 || VERSION_203 || VERSION_204 || VERSION_205 || VERSION_206 || VERSION_207 || VERSION_208) // HACK: backwards compatible
             PrintSetting(sb, nameof(settings.ReputationDecayRate), settings.ReputationDecayRate, DefaultSettings.ReputationDecayRate, false,
-                "Reputation Decay", "Reputation will decay back to default values over time.");
-#endif
+                "Reputation Decay", "Reputation will decay back to default values over time.",
+                addedInGameVersion: 209);
         }
 
         void Section_Encounters(StringBuilder sb)
@@ -620,12 +676,12 @@ namespace Digi.BuildInfo.Features.GUI
 
             PrintSetting(sb, nameof(settings.EncounterDensity), settings.EncounterDensity, DefaultSettings.EncounterDensity, false,
                 "Encounter Density", "Defines density of the procedurally generated encounters (does not affect Global Encounters, Planetary Encounters, Cargo Ships or Faction Stations).",
-                GrayIfFalse(encountersOn));
+                GrayIfFalse(encountersOn), addedInGameVersion: 205);
 
             PrintSetting(sb, nameof(settings.EncounterGeneratorVersion), settings.EncounterGeneratorVersion, DefaultSettings.EncounterGeneratorVersion, false,
                 "Encounter Generator version", "Encounter generator determines how the encounters are generated for a given seed number." +
                                            GeneratorVersioning,
-                GrayIfFalse(encountersOn));
+                GrayIfFalse(encountersOn), addedInGameVersion: 205);
 
             {
                 KnownFields.Add(nameof(settings.EnableDrones));
@@ -661,15 +717,16 @@ namespace Digi.BuildInfo.Features.GUI
             //    "Drop Container max spawn", " min", "Defines maximum respawn time for drop containers.");
 
             PrintFormattedNumber(sb, nameof(settings.NPCGridClaimTimeLimit), settings.NPCGridClaimTimeLimit, DefaultSettings.NPCGridClaimTimeLimit, false,
-                "Claim time for NPC grids", " min", "NPC grids despawn if not claimed within this amount of time since their spawn.");
+                "Claim time for NPC grids", " min", "NPC grids despawn if not claimed within this amount of time since their spawn.",
+                addedInGameVersion: 204);
 
             PrintFormattedNumber(sb, nameof(settings.GlobalEncounterCap), settings.GlobalEncounterCap, DefaultSettings.GlobalEncounterCap, false,
                 "Global Encounter Cap", "", "Maximum of active Global Encounters (unidentified signal) at the same time. Turned off when 0.",
-                GrayIfFalse(globalEncountersOn), valueForZero: FalseValue);
+                GrayIfFalse(globalEncountersOn), valueForZero: FalseValue, addedInGameVersion: 205);
 
             PrintFormattedNumber(sb, nameof(settings.GlobalEncounterTimer), settings.GlobalEncounterTimer, DefaultSettings.GlobalEncounterTimer, false,
                 "GE Spawn Timer", " min", "Global Encounters will try to spawn every this many minutes. The cap and global-encounter-specific PCU apply.",
-                GrayIfFalse(globalEncountersOn));
+                GrayIfFalse(globalEncountersOn), addedInGameVersion: 205);
 
 
             {
@@ -696,7 +753,8 @@ namespace Digi.BuildInfo.Features.GUI
                 string val = !settings.GlobalEncounterEnableRemovalTimer ? FalseValue : $"{min.ToString(NumberFormat)} ~ {max.ToString(NumberFormat)} {suffix}";
                 string defVal = !settings.GlobalEncounterEnableRemovalTimer ? FalseValue : $"{defaultMin.ToString(NumberFormat)} ~ {defaultMax.ToString(NumberFormat)} {suffix}";
 
-                PrintSetting(sb, null, val, defVal, false, label, description, GrayIfFalse(globalEncountersOn));
+                PrintSetting(sb, null, val, defVal, false, label, description,
+                    GrayIfFalse(globalEncountersOn), addedInGameVersion: 205);
 
                 //PrintSetting(sb, nameof(settings.GlobalEncounterEnableRemovalTimer), settings.GlobalEncounterEnableRemovalTimer, DefaultSettings.GlobalEncounterEnableRemovalTimer, false,
                 //    "Global Encounter Removal Timer", "Auto-removal of Global Encounters after their timer runs out.",
@@ -712,7 +770,7 @@ namespace Digi.BuildInfo.Features.GUI
             PrintFormattedNumber(sb, nameof(settings.GlobalEncounterRemovalTimeClock), settings.GlobalEncounterRemovalTimeClock, DefaultSettings.GlobalEncounterRemovalTimeClock, false,
                 "GE Display Timer", " min",
                 "Show global encounter's remaining time on its GPS marker if it's under this many minutes.",
-                GrayIfFalse(globalEncountersOn && settings.GlobalEncounterEnableRemovalTimer));
+                GrayIfFalse(globalEncountersOn && settings.GlobalEncounterEnableRemovalTimer), addedInGameVersion: 205);
 
 
             bool planetaryEncountersOn = settings.EnablePlanetaryEncounters;
@@ -721,7 +779,8 @@ namespace Digi.BuildInfo.Features.GUI
 
             PrintSetting(sb, nameof(settings.EnablePlanetaryEncounters), settings.EnablePlanetaryEncounters, DefaultSettings.EnablePlanetaryEncounters, true,
                 "Planetary Encounters",
-                "Whether planetary installations/stations (no safezone) are allowed to spawn.");
+                "Whether planetary installations/stations (no safezone) are allowed to spawn.",
+                addedInGameVersion: 205);
 
             {
                 // HACK: from MyPlanetaryEncountersGenerator.Init()
@@ -735,7 +794,7 @@ namespace Digi.BuildInfo.Features.GUI
                                       defMin, defMax, false,
                                       "PE Spawn Timer Range", " min",
                                       "Random number within this range is chosen for the next planetary encounter spawn.",
-                                      GrayIfFalse(planetaryEncountersOn));
+                                      GrayIfFalse(planetaryEncountersOn), addedInGameVersion: 205);
 
                 //PrintFormattedNumber(sb, nameof(settings.PlanetaryEncounterTimerMin), settings.PlanetaryEncounterTimerMin, DefaultSettings.PlanetaryEncounterTimerMin, false,
                 //    "Installations Timer Min", " min", "Minimum [minutes] for Planetary Encounter spawn timer.",
@@ -747,38 +806,38 @@ namespace Digi.BuildInfo.Features.GUI
 
             PrintFormattedNumber(sb, nameof(settings.PlanetaryEncounterTimerFirst), settings.PlanetaryEncounterTimerFirst, DefaultSettings.PlanetaryEncounterTimerFirst, false,
                 "PE Timer First", " min", "The first player on world load will get a PE spawed after this many minutes.",
-                GrayIfFalse(planetaryEncountersOn));
+                GrayIfFalse(planetaryEncountersOn), addedInGameVersion: 206);
 
             PrintFormattedNumber(sb, nameof(settings.PlanetaryEncounterDesiredSpawnRange), settings.PlanetaryEncounterDesiredSpawnRange, DefaultSettings.PlanetaryEncounterDesiredSpawnRange, false,
                 "PE Spawn Distance To Players", "m",
                 "Planetary encounters spawn in randomly chosen position within this range of every online player's controlled entity." +
                 "\nThis number is also the height they must be from the surface to be eligible for spawning planetary encounters.",
-                GrayIfFalse(planetaryEncountersOn));
+                GrayIfFalse(planetaryEncountersOn), addedInGameVersion: 205);
 
             PrintFormattedNumber(sb, nameof(settings.PlanetaryEncounterAreaLockdownRange), settings.PlanetaryEncounterAreaLockdownRange, DefaultSettings.PlanetaryEncounterAreaLockdownRange, false,
                 "PE Denial Area", "m",
                 "Planetary encounters will mark this radius around them where no planetary encounters can spawn." +
                 TrackedPENote,
-                GrayIfFalse(planetaryEncountersOn));
+                GrayIfFalse(planetaryEncountersOn), addedInGameVersion: 205);
 
             PrintFormattedNumber(sb, nameof(settings.PlanetaryEncounterExistingStructuresRange), settings.PlanetaryEncounterExistingStructuresRange, DefaultSettings.PlanetaryEncounterExistingStructuresRange, false,
                 "Static Grids Denial Area", "m",
                 "Static grids (that are not tracked planetary encounters) will mark this radius around them where no planetary encounters can spawn.",
-                GrayIfFalse(planetaryEncountersOn));
+                GrayIfFalse(planetaryEncountersOn), addedInGameVersion: 205);
 
             PrintFormattedNumber(sb, nameof(settings.PlanetaryEncounterPresenceRange), settings.PlanetaryEncounterPresenceRange, DefaultSettings.PlanetaryEncounterPresenceRange, false,
                 "PE Spawn Presence", "m",
                 "Tracked planetary encounters despawn as soon as no players are within this range." +
                 "\nHowever, they're still remembered and will respawn if a player comes back within range before \"PE Despawn Timer\" removes it permanently." +
                 TrackedPENote,
-                GrayIfFalse(planetaryEncountersOn));
+                GrayIfFalse(planetaryEncountersOn), addedInGameVersion: 205);
 
             PrintFormattedNumber(sb, nameof(settings.PlanetaryEncounterDespawnTimeout), settings.PlanetaryEncounterDespawnTimeout, DefaultSettings.PlanetaryEncounterDespawnTimeout, false,
                 "PE No-presence Removal Timer", " min",
                 "This timer only starts once no players are within the above \"PE Spawn Presence\" range, and will reset if any player comes into range before it runs out." +
                 "\nWhen this timer runs out, the planetary encounter is deleted and won't respawn in the same place." +
                 TrackedPENote,
-                GrayIfFalse(planetaryEncountersOn));
+                GrayIfFalse(planetaryEncountersOn), addedInGameVersion: 205);
 
             PrintPlanetsHavingEncounters(sb, "PE on Planets", planetaryEncountersOn);
         }
@@ -789,16 +848,23 @@ namespace Digi.BuildInfo.Features.GUI
 
             PrintSetting(sb, nameof(settings.WeaponsEnabled), settings.WeaponsEnabled, DefaultSettings.WeaponsEnabled, true,
                 "Allow Weapons", "Determine if ship and handheld weapons can be used.");
+
             PrintSetting(sb, nameof(settings.InfiniteAmmo), settings.InfiniteAmmo, DefaultSettings.InfiniteAmmo, false,
                 "Infinite ammo in Survival");
+
             PrintSetting(sb, nameof(settings.EnableRecoil), settings.EnableRecoil, DefaultSettings.EnableRecoil, false,
                 "Hand weapons recoil");
+
             PrintSetting(sb, nameof(settings.AutoHealing), settings.AutoHealing, DefaultSettings.AutoHealing, true,
                 "Auto-heal players", "Auto-healing heals players only in oxygen environments and during periods of not taking damage.");
+
             PrintSetting(sb, nameof(settings.ScrapEnabled), settings.ScrapEnabled, DefaultSettings.ScrapEnabled, false,
-                "Enable Scrap Drops", "Allow scrap to be dropped from destroyed blocks");
+                "Enable Scrap Drops", "Allow scrap to be dropped from destroyed blocks",
+                addedInGameVersion: 204);
+
             PrintSetting(sb, nameof(settings.TemporaryContainers), settings.TemporaryContainers, DefaultSettings.TemporaryContainers, false,
-                "Enable Temporary Containers", "Enable Temporary Containers to spawn after destroying block with inventory.");
+                "Enable Temporary Containers", "Enable Temporary Containers to spawn after destroying block with inventory.",
+                addedInGameVersion: 204);
         }
 
         void Section_Bots(StringBuilder sb)
@@ -807,8 +873,10 @@ namespace Digi.BuildInfo.Features.GUI
 
             PrintSetting(sb, nameof(settings.TotalBotLimit), settings.TotalBotLimit, DefaultSettings.TotalBotLimit, true,
                 "Animal NPC Limit", "Maximum number of organic bots in the world");
+
             PrintSetting(sb, nameof(settings.EnableSpiders), settings.EnableSpiders, DefaultSettings.EnableSpiders, true,
                 "Spiders", "Enables spawning of spiders in the world.");
+
             PrintSetting(sb, nameof(settings.EnableWolfs), settings.EnableWolfs, DefaultSettings.EnableWolfs, true,
                 "Wolves", "Enables spawning of wolves in the world.");
         }
@@ -854,7 +922,7 @@ namespace Digi.BuildInfo.Features.GUI
                                  nameof(settings.LimitBlocksBy), settings.LimitBlocksBy, DefaultSettings.LimitBlocksBy, true,
                 "Block limits", "Additional limits for specific blocks, respects Limit mode." +
                                                 $"\nThis world is using block's {settings.LimitBlocksBy} for the limits (as set by {nameof(settings.LimitBlocksBy)} setting)",
-                GrayIfFalse(blocksAreLimited));
+                GrayIfFalse(blocksAreLimited), addedInGameVersion: 205);
 
             PrintSetting(sb, nameof(settings.MaxGridSize), settings.MaxGridSize, DefaultSettings.MaxGridSize, true,
                 "Max blocks per grid", "The maximum number of blocks in one grid. 0 means no limit.",
@@ -887,6 +955,10 @@ namespace Digi.BuildInfo.Features.GUI
             PrintSetting(sb, nameof(settings.GlobalEncounterPCU), settings.GlobalEncounterPCU, DefaultSettings.GlobalEncounterPCU, true,
                 "Global Encounters PCU", "Number of Performance Cost Units allocated for Global Encounters.",
                 GrayIfFalse(globalEncountersOn));
+
+            PrintSetting(sb, nameof(settings.AllowGravityDrives), settings.AllowGravityDrives, DefaultSettings.AllowGravityDrives, false,
+                "Allow Gravity Drives", "When enabled, Artificial Mass blocks and Space Balls can be influenced by artificial gravity.",
+                addedInGameVersion: 211);
         }
 
         void Section_Cleanup(StringBuilder sb)
@@ -911,30 +983,31 @@ namespace Digi.BuildInfo.Features.GUI
                 "Remove Old Identities", " hours", "Defines time in hours after which inactive identities that do not own any grids will be removed.\n0 means off.");
 
             PrintSetting(sb, nameof(settings.EnableTrashSettingsPlatformOverride), settings.EnableTrashSettingsPlatformOverride, DefaultSettings.EnableTrashSettingsPlatformOverride, false,
-                "Platform Trash Setting Override", "Enable trash settings to be overriden by console specific settings.");
-
-            PrintSetting(sb, nameof(settings.TrashCleanerCargoBagsMaxLiveTime), settings.TrashCleanerCargoBagsMaxLiveTime, DefaultSettings.TrashCleanerCargoBagsMaxLiveTime, false,
-                "Max Cargo Bags Lifetime", "The maximum amount of time (in minutes) allowed for cargo bags to be alive before deletion.");
+                "Platform Trash Setting Override", "Enable trash settings to be overriden by console specific settings.",
+                addedInGameVersion: 203);
 
             PrintSetting(sb, nameof(settings.MaxCargoBags), settings.MaxCargoBags, DefaultSettings.MaxCargoBags, false,
-                "Max Cargo Bags", "The maximum number of existing cargo bags.");
+                "Max Cargo Bags", "The maximum number of existing cargo bags.",
+                addedInGameVersion: 204);
+
+            PrintSetting(sb, nameof(settings.TrashCleanerCargoBagsMaxLiveTime), settings.TrashCleanerCargoBagsMaxLiveTime, DefaultSettings.TrashCleanerCargoBagsMaxLiveTime, false,
+                "Max Cargo Bags Lifetime", "The maximum amount of time (in minutes) allowed for cargo bags to be alive before deletion.",
+                addedInGameVersion: 204);
 
             PrintSetting(sb, nameof(settings.MaxFloatingObjects), settings.MaxFloatingObjects, DefaultSettings.MaxFloatingObjects, true,
                 "Max Floating Objects", "The maximum number of concurrent loose items.\nOlder floating objects are removed when newer ones need to spawn.");
 
-            PrintSetting(sb, nameof(settings.MaxCargoBags), settings.MaxCargoBags, DefaultSettings.MaxCargoBags, false,
-                "Max Cargo Bags", "The maximum number of existing cargo bags.");
-
-#if !(VERSION_200 || VERSION_201 || VERSION_202 || VERSION_203 || VERSION_204 || VERSION_205 || VERSION_206) // HACK: backwards compatible
             PrintSetting(sb, nameof(settings.ResetForageableItems), settings.ResetForageableItems, DefaultSettings.ResetForageableItems, false,
-                "Reset forageable items", "Enables reseting forageable items.");
+                "Reset forageable items", "Enables reseting forageable items.",
+                addedInGameVersion: 207);
 
             PrintFormattedNumber(sb, nameof(settings.ResetForageableItemsTimeM), settings.ResetForageableItemsTimeM, DefaultSettings.ResetForageableItemsTimeM, false,
-                "Reset forageable items time", " min", "Defines time in minutes after which forageable items are reset.");
+                "Reset forageable items time", " min", "Defines time in minutes after which forageable items are reset.",
+                addedInGameVersion: 207);
 
             PrintFormattedNumber(sb, nameof(settings.ResetForageableItemsDistance), settings.ResetForageableItemsDistance, DefaultSettings.ResetForageableItemsDistance, false,
-                "Reset forageable items distance", " m", "Defines minimum distance from player for forageable items to reset.");
-#endif
+                "Reset forageable items distance", " m", "Defines minimum distance from player for forageable items to reset.",
+                addedInGameVersion: 207);
         }
 
         void Section_GridsCleanup(StringBuilder sb)
@@ -943,41 +1016,53 @@ namespace Digi.BuildInfo.Features.GUI
 
             PrintSetting(sb, nameof(settings.TrashRemovalEnabled), settings.TrashRemovalEnabled, DefaultSettings.TrashRemovalEnabled, false,
                 "Grid Trash Removal");
+
             PrintTrashFlag(sb, MyTrashRemovalFlags.Fixed,
                 "Static", "Remove static grids",
                 GrayIfFalse(settings.TrashRemovalEnabled));
+
             PrintTrashFlag(sb, MyTrashRemovalFlags.Stationary,
                 "Not moving", "Remove dynamic grids that are not currently moving",
                 GrayIfFalse(settings.TrashRemovalEnabled));
+
             PrintTrashFlag(sb, MyTrashRemovalFlags.Linear,
                 "Drifting", "Remove dynamic grids that are linearly moving",
                 GrayIfFalse(settings.TrashRemovalEnabled));
+
             PrintTrashFlag(sb, MyTrashRemovalFlags.Accelerating,
                 "Accelerating", "Remove dynamic grids that are accelerating.",
                 GrayIfFalse(settings.TrashRemovalEnabled));
+
             PrintTrashFlag(sb, MyTrashRemovalFlags.Powered,
                 "Powered", "Remove grids that have electricity",
                 GrayIfFalse(settings.TrashRemovalEnabled));
+
             PrintTrashFlag(sb, MyTrashRemovalFlags.Controlled,
                 "Controlled", "Remove grids even if they are controlled.",
                 GrayIfFalse(settings.TrashRemovalEnabled));
+
             PrintTrashFlag(sb, MyTrashRemovalFlags.WithProduction,
                 "With production", "Remove grids that have production blocks",
                 GrayIfFalse(settings.TrashRemovalEnabled));
+
             PrintTrashFlag(sb, MyTrashRemovalFlags.WithMedBay,
                 "With respawn points", "Remove grids that have medical rooms or survival kits.",
                 GrayIfFalse(settings.TrashRemovalEnabled));
+
             PrintFormattedNumber(sb, nameof(settings.BlockCountThreshold), settings.BlockCountThreshold, DefaultSettings.BlockCountThreshold, false,
                 "With less than", " blocks", "Defines block count threshold for trash removal system.",
                 GrayIfFalse(settings.TrashRemovalEnabled));
+
             PrintFormattedNumber(sb, nameof(settings.PlayerDistanceThreshold), settings.PlayerDistanceThreshold, DefaultSettings.PlayerDistanceThreshold, false,
                 "Distance from player", " m", "Defines player distance threshold for trash removal system.",
                 GrayIfFalse(settings.TrashRemovalEnabled));
+
             PrintSetting(sb, nameof(settings.OptimalGridCount), settings.OptimalGridCount, DefaultSettings.OptimalGridCount, false,
                 "Optimal Grid Count", "By setting this, server will keep number of grids around this value." +
                           "\nWARNING: It ignores 'Powered' flag, 'Static' flag and 'With less than N blocks' setting. It also lowers 'Distance from player' dynamically." +
                           "\n0 means off.",
                 GrayIfFalse(settings.TrashRemovalEnabled));
+
             PrintFormattedNumber(sb, nameof(settings.PlayerInactivityThreshold), settings.PlayerInactivityThreshold, DefaultSettings.PlayerInactivityThreshold, false,
                 "Player Inactivity Threshold", " hours", "Defines player inactivity (time from logout) threshold for trash removal system." +
                                                          "\nWARNING: This will remove all grids that are owned by the player." +
@@ -1033,33 +1118,44 @@ namespace Digi.BuildInfo.Features.GUI
 
             PrintEnvGraphicsChanges(sb, envDef, DefaultEnvDef,
                 "LOD&Shadow distances", "This can only be changed by mods.\nInfluences how model detail and shadow graphics option behave.\nThis is merely a notice, compare with mods list to ensure it's intended.");
+
             PrintFormattedNumber(sb, nameof(settings.ViewDistance), settings.ViewDistance, DefaultSettings.ViewDistance, true,
                 "View Distance", " m", "Affects multiple things:" +
                                        "\n- Render distance in single-player worlds (SyncDistance is used for multiplayer ones)." +
                                        "\n- Procedural generation range around entities." +
                                        "\n- Max distance for the line-of-sight check on Laser Antennas (except planets, those are checked at the full distance).");
+
             PrintSetting(sb, nameof(settings.AdaptiveSimulationQuality), settings.AdaptiveSimulationQuality, DefaultSettings.AdaptiveSimulationQuality, false,
                 "Adaptive Simulation Quality", "If enabled and CPU load (locally) is higher than 90% sustained, then a few things stop happening:" +
                                                "\nBlock deformations, some voxel cutouts, voxel cutouts from explosions, projectiles update less frequent, character limb IK and ragdoll, some grid impact details.");
+
             PrintSetting(sb, nameof(settings.EnableSelectivePhysicsUpdates), settings.EnableSelectivePhysicsUpdates, DefaultSettings.EnableSelectivePhysicsUpdates, false,
                 "Selective Physics Updates", "When enabled game will update physics only in the specific clusters, which are necessary.\nOnly works on dedicated servers.");
+
             PrintSetting(sb, nameof(settings.SimplifiedSimulation), settings.SimplifiedSimulation, DefaultSettings.SimplifiedSimulation, false,
                 "Simplified Simulation", "It is not recommended on for survival!" +
                                          "\nResources are not properly consumed, inventories are not updated and ammunition is not consumed.");
+
             PrintSetting(sb, nameof(settings.PhysicsIterations), settings.PhysicsIterations, DefaultSettings.PhysicsIterations, false,
                 "Physics Iterations", $"Havok physics engine solver iterations, higher would have slightly more accurate physics but require more CPU power. It cannot be lower than {Hardcoded.SolverIterationsMin}.");
+
             PrintSetting(sb, nameof(settings.PredefinedAsteroids), settings.PredefinedAsteroids, DefaultSettings.PredefinedAsteroids, false,
                 "Spawn-menu predefined asteroids", "Determines if admin spawn menu has predefined asteroids list." +
                                                    "\nNot using predefined asteroids in world helps memory usage (this setting does not remove not prevent them from being spawned, by encounters, mods, etc.)");
+
             PrintSetting(sb, nameof(settings.MaxPlanets), settings.MaxPlanets, DefaultSettings.MaxPlanets, false,
                 "Max Planet Types", "Limit maximum number of types of planets in the world.");
+
             PrintSetting(sb, nameof(settings.MaxProductionQueueLength), settings.MaxProductionQueueLength, DefaultSettings.MaxProductionQueueLength, false,
                 "Max Production Queue Length ", "Maximum assembler production queue size." +
-                                                "\nIt becomes a problem when assemblers with no resources have lots of queued stacks, each requesting items through conveyor system.");
+                                                "\nIt becomes a problem when assemblers with no resources have lots of queued stacks, each requesting items through conveyor system.",
+                addedInGameVersion: 202);
+
             PrintFormattedNumber(sb, nameof(settings.PrefetchShapeRayLengthLimit), settings.PrefetchShapeRayLengthLimit, DefaultSettings.PrefetchShapeRayLengthLimit, false,
                 "Prefetch Voxels Range Limit", " m", "Defines at what maximum distance weapons could interact with voxels." +
                                                      "\n\nIn technical terms: prevents MyPlanet.PrefetchShapeOnRay() from prefetching voxels if the line is longer than this." +
-                                                     "\nThis call is used by bullet projectiles, targeting systems and mods can use it too.");
+                                                     "\nThis call is used by bullet projectiles, targeting systems and mods can use it too.",
+                addedInGameVersion: 203);
         }
 
         void Section_PvP(StringBuilder sb)
@@ -1068,35 +1164,57 @@ namespace Digi.BuildInfo.Features.GUI
 
             PrintSetting(sb, nameof(settings.EnableMatchComponent), settings.EnableMatchComponent, DefaultSettings.EnableMatchComponent, false,
                 "Match Enabled");
+
             PrintFormattedNumber(sb, nameof(settings.MatchRestartWhenEmptyTime), settings.MatchRestartWhenEmptyTime, DefaultSettings.MatchRestartWhenEmptyTime, false,
                 "Match Restart When Empty", " min", "Server will restart after specified time (minutes), when it's empty after match started. Works only in PvP scenarios.\n0 means disabled.",
-                GrayIfFalse(settings.EnableMatchComponent));
+                GrayIfFalse(settings.EnableMatchComponent), addedInGameVersion: 202);
+
             PrintFormattedNumber(sb, nameof(settings.MatchDuration), settings.MatchDuration, DefaultSettings.MatchDuration, false,
                 "Match Duration", " min", "Duration of Match phase of the match.",
                 GrayIfFalse(settings.EnableMatchComponent));
+
             PrintFormattedNumber(sb, nameof(settings.PreMatchDuration), settings.PreMatchDuration, DefaultSettings.PreMatchDuration, false,
                 "Pre-Match Duration", " min", "Duration of PreMatch phase of the match.",
                 GrayIfFalse(settings.EnableMatchComponent));
+
             PrintFormattedNumber(sb, nameof(settings.PostMatchDuration), settings.PostMatchDuration, DefaultSettings.PostMatchDuration, false,
                 "Post-Match Duration", " min", "Duration of PostMatch phase of the match.",
                 GrayIfFalse(settings.EnableMatchComponent));
+
             PrintSetting(sb, nameof(settings.EnableTeamScoreCounters), settings.EnableTeamScoreCounters, DefaultSettings.EnableTeamScoreCounters, false,
                 "Team Score Counters", "Show team scores at the top of the screen.",
                 GrayIfFalse(settings.EnableMatchComponent));
+
             PrintSetting(sb, nameof(settings.EnableFriendlyFire), settings.EnableFriendlyFire, DefaultSettings.EnableFriendlyFire, false,
-                "Friendly Fire", "If disabled, characters do not get damaged by friends with hand weapons or hand tools.");
+                "Friendly Fire", "If disabled, characters do not get damaged by friends with hand weapons or hand tools, or by their own explosive damage (any source that puts the character as the attacker).");
+
             PrintSetting(sb, nameof(settings.EnableFactionVoiceChat), settings.EnableFactionVoiceChat, DefaultSettings.EnableFactionVoiceChat, false,
-                "Faction Voice Chat", "Faction Voice Chat removes the need of antennas and broadcasting of the character for faction.");
+                "Faction Voice Chat", "Faction Voice Chat removes the need of antennas and broadcasting of the character for faction.",
+                addedInGameVersion: 202);
+
             PrintSetting(sb, nameof(settings.EnableTeamBalancing), settings.EnableTeamBalancing, DefaultSettings.EnableTeamBalancing, false,
                 "Team balancing", "New players automatically join the faction with the least members.");
+
             PrintSetting(sb, nameof(settings.ShowPlayerNamesOnHud), settings.ShowPlayerNamesOnHud, DefaultSettings.ShowPlayerNamesOnHud, true,
                 "Show player names", "If false player names are never shown, even if personal broadcast is on.");
+
             PrintSetting(sb, nameof(settings.EnableFactionPlayerNames), settings.EnableFactionPlayerNames, DefaultSettings.EnableFactionPlayerNames, false,
                 "Show teammate names", "Shows player names above their head if they're in the same faction even if personal broadcast is off.");
+
             PrintSetting(sb, nameof(settings.EnableGamepadAimAssist), settings.EnableGamepadAimAssist, DefaultSettings.EnableGamepadAimAssist, false,
                 "Gamepad Aim Assist", "Enable aim assist for gamepad.");
+
             PrintFormattedNumber(sb, nameof(settings.EnemyTargetIndicatorDistance), settings.EnemyTargetIndicatorDistance, DefaultSettings.EnemyTargetIndicatorDistance, false,
-                "Aimed Enemy Indicator Distance", " m", "Max distance to show enemy indicator when aiming at a character.");
+                "Aimed Enemy Indicator Distance", " m", "Max distance to show enemy indicator when aiming at a character.",
+                addedInGameVersion: 203);
+
+            PrintSetting(sb, nameof(settings.AllowDampeningToHostileGrids), settings.AllowDampeningToHostileGrids, DefaultSettings.AllowDampeningToHostileGrids, false,
+                "Allow Dampening to Hostile Grids", "When enabled players will be allowed to use relative dampening on hostile grids.",
+                addedInGameVersion: 211);
+
+            PrintSetting(sb, nameof(settings.EnableJumpSignatures), settings.EnableJumpSignatures, DefaultSettings.EnableJumpSignatures, false,
+                "Enable Jump Detection", "When enabled, very large or heavy grids that use a Jump Drive may create temporary signatures at their exit location. The larger the grid, the farther away it can be detected.",
+                addedInGameVersion: 211);
         }
 
         void Section_Misc(StringBuilder sb)
@@ -1106,14 +1224,28 @@ namespace Digi.BuildInfo.Features.GUI
             PrintSetting(sb, nameof(settings.EnableSpectator), settings.EnableSpectator, DefaultSettings.EnableSpectator, true,
                 "Everyone Spectator Camera", "Allows all players to use spectator camera (F6-F9).\nWith this off, spectator is still allowed in creative mode or admin creative tools.",
                 GrayOrWarn(true, MyAPIGateway.Session.SurvivalMode && settings.EnableSpectator));
+
             PrintSetting(sb, nameof(settings.EnableVoxelHand), settings.EnableVoxelHand, DefaultSettings.EnableVoxelHand, false,
                 "Voxel Hands", "Only usable in creative mode or admin creative tools.\nAllows use of voxel hand tools to manipulate voxels (in toolbar config menu).");
+
             PrintSetting(sb, nameof(settings.EnableCopyPaste), settings.EnableCopyPaste, DefaultSettings.EnableCopyPaste, true,
                 "Copy & Paste", "Usable only in creative mode or admin creative tools.\nEnables copy and paste feature.");
+
             PrintSuppressedWarnings(sb, nameof(settings.SuppressedWarnings), settings.SuppressedWarnings, DefaultSettings.SuppressedWarnings, false,
                 "Suppressed Warnings", "Makes players ignore certain warnings from top-right red box popup, but not from the fully opened Shift+F1 menu.");
+
             PrintSetting(sb, string.Empty, "(hover)", null, false,
                 "Undisclosed settings", "There are some settings that were intentionally not disclosed in this menu:" + UndisclosedSettingsList);
+
+            if(!TestRun)
+            {
+                sb.Append('\n');
+
+                sb.Append(LabelPrefix).Color(WikiLinkColor).Append("SE wiki docs: SessionSettings");
+                Action clickAction = () => Utils.OpenLink(@"https://spaceengineers.wiki.gg/wiki/Modding/Reference/Saves/SessionSettings");
+                CurrentColumn.AddTooltip(sb, "Click to open external link", clickAction);
+                sb.ResetFormatting().Append('\n');
+            }
         }
 
         void Section_Stats(StringBuilder sb)
@@ -1130,7 +1262,7 @@ namespace Digi.BuildInfo.Features.GUI
             temp.Append("The world's date, increments only when simulated.");
             temp.Append("\nTotal simulation time: ").TimeFormat(simTime.TotalSeconds);
 
-            PrintPlainText(sb, "Date", date.ToString("d.MMM.yyyy HH:mm"), true, temp.ToString());
+            PrintPlainText(sb, "Date", date.ToString("d.MMM.yyyy HH:mm"), temp.ToString());
 
             PrintPlainText(sb, "Session", temp.Clear().TimeFormat(sessionTime.TotalSeconds).ToString(),
                 description: "Current session elapsed time, resets on restarts.");
@@ -1248,6 +1380,8 @@ namespace Digi.BuildInfo.Features.GUI
             Warning,
         }
 
+        StringBuilder TmpTooltip;
+
         /// <summary>
         /// Note: if value is null, it will not add a newline.
         /// </summary>
@@ -1260,7 +1394,7 @@ namespace Digi.BuildInfo.Features.GUI
         /// <param name="displayName"></param>
         /// <param name="description"></param>
         /// <param name="formatting"></param>
-        void PrintSetting<T>(StringBuilder sb, string fieldName, T value, T defaultValue, bool shownInVanillaUI, string displayName, string description = null, Formatting formatting = Formatting.Normal)
+        void PrintSetting<T>(StringBuilder sb, string fieldName, T value, T defaultValue, bool shownInVanillaUI, string displayName, string description = null, Formatting formatting = Formatting.Normal, int addedInGameVersion = -1)
         {
             if(TestRun)
             {
@@ -1286,35 +1420,36 @@ namespace Digi.BuildInfo.Features.GUI
                 return;
             }
 
+            #region Compute tooltip
+            TmpTooltip.Clear();
+
+            if(!string.IsNullOrWhiteSpace(description))
+                TmpTooltip.Append(description).Append('\n');
+
             if(value != null && defaultValue != null)
-                description += (!string.IsNullOrEmpty(description) ? "\n" : "") + $"Default: {defaultValue.ToString()}  (in {DefaultFrom})";
+                TmpTooltip.Append("Default: ").Append(defaultValue.ToString()).Append("  (in ").Append(DefaultFrom).Append(")\n");
 
             if(!string.IsNullOrEmpty(fieldName) && ShowInternal)
             {
                 if(!fieldName.StartsWith(nameof(MyTrashRemovalFlags)))
-                    description += (!string.IsNullOrEmpty(description) ? "\n" : "") + $"Internal setting name: {fieldName}";
+                    TmpTooltip.Append("Internal setting name: ").Append(fieldName).Append('\n');
             }
 
-            if(!string.IsNullOrEmpty(description))
+            if(addedInGameVersion > 0)
+                TmpTooltip.Append("Added in game version: v1.").Append(addedInGameVersion).Append('\n');
+
+            if(TmpTooltip.Length > 0)
                 CurrentColumn.AddTooltip(sb, description);
+            #endregion
 
             #region Append display name
-            bool enabled = formatting != Formatting.GrayedOut;
-
             sb.Append(LabelPrefix);
 
-            bool isNew = displayName.StartsWith(NewSettingTag);
-            if(isNew)
+            if(addedInGameVersion == GameVersion)
                 sb.Color(NewSettingColor).Append("*<reset>");
 
-            sb.Color(enabled ? LabelColor : LabelColorDisabled);
-
-            if(isNew)
-                sb.Append(displayName, NewSettingTag.Length, displayName.Length - NewSettingTag.Length);
-            else
-                sb.Append(displayName);
-
-            sb.Append(": ");
+            bool enabled = formatting != Formatting.GrayedOut;
+            sb.Color(enabled ? LabelColor : LabelColorDisabled).Append(displayName).Append(": ");
             #endregion
 
             if(value != null)
@@ -1337,23 +1472,23 @@ namespace Digi.BuildInfo.Features.GUI
         }
 
         void PrintSetting(StringBuilder sb, string fieldName, bool value, bool defaultValue, bool shownInVanillaUI,
-            string displayName, string description = null, Formatting formatting = Formatting.Normal)
+            string displayName, string description = null, Formatting formatting = Formatting.Normal, int addedInGameVersion = -1)
         {
             string v = value ? TrueValue : FalseValue;
             string dv = defaultValue ? TrueValue : FalseValue;
-            PrintSetting(sb, fieldName, v, dv, shownInVanillaUI, displayName, description, formatting);
+            PrintSetting(sb, fieldName, v, dv, shownInVanillaUI, displayName, description, formatting, addedInGameVersion);
         }
 
         void PrintSetting(StringBuilder sb, string fieldName, bool? value, bool? defaultValue, bool shownInVanillaUI,
-            string displayName, string description = null, Formatting formatting = Formatting.Normal)
+            string displayName, string description = null, Formatting formatting = Formatting.Normal, int addedInGameVersion = -1)
         {
             string v = value == null ? NullValue : value.Value ? TrueValue : FalseValue;
             string dv = defaultValue == null ? NullValue : defaultValue.Value ? TrueValue : FalseValue;
-            PrintSetting(sb, fieldName, v, dv, shownInVanillaUI, displayName, description, formatting);
+            PrintSetting(sb, fieldName, v, dv, shownInVanillaUI, displayName, description, formatting, addedInGameVersion);
         }
 
         void PrintFormattedNumber(StringBuilder sb, string fieldName, double value, double defaultValue, bool shownInVanillaUI,
-            string displayName, string suffix, string description = null, Formatting formatting = Formatting.Normal, string valueForZero = null)
+            string displayName, string suffix, string description = null, Formatting formatting = Formatting.Normal, int addedInGameVersion = -1, string valueForZero = null)
         {
             string val = value.ToString(NumberFormat) + suffix;
             string defVal = defaultValue.ToString(NumberFormat) + suffix;
@@ -1367,12 +1502,12 @@ namespace Digi.BuildInfo.Features.GUI
                     defVal = valueForZero;
             }
 
-            PrintSetting(sb, fieldName, val, defVal, shownInVanillaUI, displayName, description, formatting);
+            PrintSetting(sb, fieldName, val, defVal, shownInVanillaUI, displayName, description, formatting, addedInGameVersion);
         }
 
         void PrintBlockLimits(StringBuilder sb, string fieldLimits, SerializableDictionary<string, short> limits, SerializableDictionary<string, short> defaultLimits,
             string fieldLimitBy, MyObjectBuilder_SessionSettings.LimitBlocksByOption limitBy, MyObjectBuilder_SessionSettings.LimitBlocksByOption defaultLimitBy, bool shownInVanillaUI,
-            string displayName, string description = null, Formatting formatting = Formatting.Normal)
+            string displayName, string description = null, Formatting formatting = Formatting.Normal, int addedInGameVersion = -1)
         {
             if(TestRun)
             {
@@ -1381,7 +1516,7 @@ namespace Digi.BuildInfo.Features.GUI
                 return;
             }
 
-            PrintSetting<string>(sb, $"{fieldLimits} and {fieldLimitBy}", $"(by {limitBy})", $"(by {defaultLimitBy})", shownInVanillaUI, displayName, description, formatting);
+            PrintSetting<string>(sb, $"{fieldLimits} and {fieldLimitBy}", $"(by {limitBy})", $"(by {defaultLimitBy})", shownInVanillaUI, displayName, description, formatting, addedInGameVersion);
 
 #if false // for testing list
             limits = new SerializableDictionary<string, short>();
@@ -1434,7 +1569,7 @@ namespace Digi.BuildInfo.Features.GUI
             {
                 HashSet<MyDefinitionId> skipBlocks = new HashSet<MyDefinitionId>();
 
-                StringBuilder tooltip = new StringBuilder(512);
+                StringBuilder tooltip = TmpTooltip.Clear();
 
                 foreach(KeyValuePair<string, short> kv in limits.Dictionary)
                 {
@@ -1867,7 +2002,7 @@ namespace Digi.BuildInfo.Features.GUI
         void PrintRangeSetting(StringBuilder sb, string fieldNameMin, string fieldNameMax,
                                                  double min, double max,
                                                  double defaultMin, double defaultMax, bool shownInVanillaUI,
-                                                 string displayName, string suffix, string description = null, Formatting formatting = Formatting.Normal)
+                                                 string displayName, string suffix, string description = null, Formatting formatting = Formatting.Normal, int addedInGameVersion = -1)
         {
             string fieldName = null;
 
@@ -1895,10 +2030,10 @@ namespace Digi.BuildInfo.Features.GUI
             else
                 defVal = $"{defaultMin.ToString(NumberFormat)} ~ {defaultMax.ToString(NumberFormat)} {suffix}";
 
-            PrintSetting(sb, fieldName, val, defVal, shownInVanillaUI, displayName, description, formatting);
+            PrintSetting(sb, fieldName, val, defVal, shownInVanillaUI, displayName, description, formatting, addedInGameVersion);
         }
 
-        void PrintPlainText(StringBuilder sb, string displayName, string value, bool isDefault = true, string description = null, Formatting formatting = Formatting.Normal)
+        void PrintPlainText(StringBuilder sb, string displayName, string value, string description = null, Formatting formatting = Formatting.Normal)
         {
             if(TestRun)
                 return;
@@ -1986,6 +2121,7 @@ namespace Digi.BuildInfo.Features.GUI
         static readonly Color ValueColorWarning = new Color(255, 60, 25);
         static readonly Color NewSettingColor = new Color(100, 255, 155);
         static readonly Color SearchBgColor = new Color(60, 76, 82);
+        static readonly Color WikiLinkColor = new Color(195, 162, 70);
         const bool DebugDrawBoxes = false;
         const float CloseButtonScale = 1.2f;
 
@@ -2275,6 +2411,8 @@ namespace Digi.BuildInfo.Features.GUI
             }
 
             HideHighlighters();
+
+            TmpTooltip = null;
         }
 
         public override void UpdateDraw()

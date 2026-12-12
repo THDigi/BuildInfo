@@ -67,6 +67,8 @@ namespace Digi.BuildInfo.Features.ToolbarInfo.StatusOverride
                 return true;
             }
 
+            // TODO: compute requirements to shoot (needs target lock, target needs subsystem, etc)
+
             bool showAmmo = true;
 
             int tick = Processor.Main.Tick;
@@ -74,7 +76,13 @@ namespace Digi.BuildInfo.Features.ToolbarInfo.StatusOverride
             if(weaponInfo != null && weaponInfo.ReloadUntilTick > tick)
             {
                 float seconds = (weaponInfo.ReloadUntilTick - tick) / (float)Constants.TicksPerSecond;
-                sb.Append("R:").TimeFormat(seconds);
+
+                sb.Append("R:");
+                if(seconds > 60)
+                    sb.TimeFormat(seconds);
+                else
+                    sb.Append(Math.Round(seconds, 1).ToString("##.0")).Append('s');
+
                 showAmmo = false;
             }
             else
