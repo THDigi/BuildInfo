@@ -33,6 +33,17 @@ namespace Digi
 
         int MainThreadId;
 
+        public static event Action<string> OnError
+        {
+            add { EnsureHandlerCreated(); handler.OnError += value; }
+            remove { EnsureHandlerCreated(); handler.OnError -= value; }
+        }
+        public static event Action<string> OnInfo
+        {
+            add { EnsureHandlerCreated(); handler.OnInfo += value; }
+            remove { EnsureHandlerCreated(); handler.OnInfo -= value; }
+        }
+
         /// <summary>
         /// Print the generic error info.
         /// (For use in <see cref="Log.Error(string, string, int)"/>'s 2nd arg)
@@ -272,6 +283,9 @@ namespace Digi
 
             public ulong WorkshopId { get; private set; } = 0;
 
+            public event Action<string> OnError;
+            public event Action<string> OnInfo;
+
             public string ModName
             {
                 get { return modName; }
@@ -429,53 +443,89 @@ namespace Digi
             }
 
             // slow way to do this but I need it to be reliable
-            FastResourceLock Lock = new FastResourceLock();
+            FastResourceLock ReportLock = new FastResourceLock();
+            FastResourceLock NotifyLock = new FastResourceLock();
+
+            string LastMessage;
+            bool LastIsError;
+            int LastCount;
+
+            void UpdateLastMessage(string message, bool isError)
+            {
+                if(LastMessage != null && LastCount > 1)
+                {
+                    if(LastIsError)
+                    {
+                        MyLog.Default.WriteLineAndConsole($"{modName} error/exception (x{LastCount}): {LastMessage}");
+                        LogMessage(LastMessage, $"ERROR (x{LastCount}): ");
+                    }
+                    else
+                    {
+                        LogMessage(LastMessage, $"(x{LastCount}) ");
+                    }
+                }
+
+                LastCount = 1;
+                LastIsError = isError;
+                LastMessage = message;
+            }
 
             public void Error(string message, string printText = PRINT_GENERIC_ERROR, int printTime = DEFAULT_TIME_ERROR)
             {
-                using(Lock.AcquireExclusiveUsing())
+                using(ReportLock.AcquireExclusiveUsing())
                 {
-                    MyLog.Default.WriteLineAndConsole($"{modName} error/exception: {message}"); // write to game's log
+                    if(LastMessage == message)
+                    {
+                        LastCount++;
+                    }
+                    else
+                    {
+                        UpdateLastMessage(message, isError: true);
 
-                    LogMessage(message, "ERROR: "); // write to custom log
-
-                    if(printText != null) // printing to HUD is optional
-                        ShowHudMessage(ref notifyError, message, printText, printTime, MyFontEnum.Red);
+                        // write to game's log and custom log
+                        MyLog.Default.WriteLineAndConsole($"{modName} error/exception: {message}");
+                        LogMessage(message, "ERROR: ");
+                    }
                 }
+
+                OnError?.Invoke(message);
+
+                if(printText != null) // printing to HUD is optional
+                    ShowHudMessage(ref notifyError, message, printText, printTime, MyFontEnum.Red, LastCount);
             }
 
             public void Info(string message, string printText = null, int printTime = DEFAULT_TIME_INFO)
             {
-                using(Lock.AcquireExclusiveUsing())
+                using(ReportLock.AcquireExclusiveUsing())
                 {
-                    LogMessage(message); // write to custom log
+                    if(LastMessage == message)
+                    {
+                        LastCount++;
+                    }
+                    else
+                    {
+                        UpdateLastMessage(message, isError: false);
 
-                    if(printText != null) // printing to HUD is optional
-                        ShowHudMessage(ref notifyInfo, message, printText, printTime, MyFontEnum.Debug);
+                        // write to custom log only
+                        LogMessage(message);
+                    }
                 }
+
+                OnInfo?.Invoke(message);
+
+                if(printText != null) // printing to HUD is optional
+                    ShowHudMessage(ref notifyInfo, message, printText, printTime, MyFontEnum.Debug, LastCount);
             }
 
-            void ShowHudMessage(ref IMyHudNotification notify, string message, string printText, int printTime, string font)
+            void ShowHudMessage(ref IMyHudNotification notify, string message, string printText, int printTime, string font, int counter = 0)
             {
                 try
                 {
-                    if(!sessionReady || printText == null || MyAPIGateway.Utilities == null || MyAPIGateway.Utilities.IsDedicated)
+                    if(!sessionReady)
                         return;
 
-                    // HACK: to see errors while in GUIs and stuff, only for development.
-                    // remove these if you're copying this to your own mod as it is very much not necessary.
-                    if(MyAPIGateway.Session?.Player != null && BuildInfo.BuildInfoMod.IsDevMod)
-                    {
-                        string msg;
-                        switch(printText)
-                        {
-                            case PRINT_GENERIC_ERROR: msg = errorPrintText; break;
-                            case PRINT_MESSAGE: msg = message; break;
-                            default: msg = printText; break;
-                        }
-
-                        BuildInfo.Features.DebugLog.PrintHUD(this, $"<c:red>ERROR: <c:200,50,50>{msg}", log: false);
-                    }
+                    if(MyAPIGateway.Utilities == null || MyAPIGateway.Utilities.IsDedicated)
+                        return;
 
                     if(MyParticlesManager.Paused)
                         return; // HACK: fix for notifications breaking
@@ -496,19 +546,25 @@ namespace Digi
                         printText = $"[{modName}: {message}]";
                     }
 
-                    if(notify == null)
-                    {
-                        notify = MyAPIGateway.Utilities.CreateNotification(printText, printTime, font);
-                    }
-                    else
-                    {
-                        notify.Hide(); // required since SE v1.194
-                        notify.Text = printText;
-                        notify.AliveTime = printTime;
-                        notify.ResetAliveTime();
-                    }
+                    if(counter > 1)
+                        printText = $"(x{counter}) {printText}";
 
-                    notify.Show();
+                    using(NotifyLock.AcquireExclusiveUsing())
+                    {
+                        if(notify == null)
+                        {
+                            notify = MyAPIGateway.Utilities.CreateNotification(printText, printTime, font);
+                        }
+                        else
+                        {
+                            notify.Hide(); // required since SE v1.194
+                            notify.Text = printText;
+                            notify.AliveTime = printTime;
+                            notify.ResetAliveTime();
+                        }
+
+                        notify.Show();
+                    }
                 }
                 catch(Exception e)
                 {

@@ -142,6 +142,14 @@ namespace Digi.BuildInfo
         public BuildInfoMod(BuildInfo_GameSession session) : base(ModName, session, MyUpdateOrder.AfterSimulation)
         {
             IsDevMod = (IsLocalMod && session?.ModContext?.ModId == "BuildInfo.dev");
+
+            if(IsDevMod)
+            {
+                // to see errors while in GUIs and stuff, only for development.
+                Log.OnError += (msg) => DebugLog.PrintHUD(this, $"<c:red>Log ERROR:</> {msg}", log: false);
+                Log.OnInfo += (msg) => DebugLog.PrintHUD(this, $"<c:gray>Log Info: {msg}", log: false);
+            }
+
             UiCore.IsDevMode = IsDevMod;
             UiCore.Info = (msg) => Log.Info(msg);
             UiCore.Error = (msg) => Log.Error(msg);
