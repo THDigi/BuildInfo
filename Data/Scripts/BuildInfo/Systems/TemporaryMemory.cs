@@ -16,7 +16,6 @@ namespace Digi.BuildInfo.Systems
 
         interface IContainer
         {
-            bool Expired { get; }
             int ExpiresAt { get; }
             void AllocateOrExtend();
             void ReleaseData();
@@ -31,7 +30,6 @@ namespace Digi.BuildInfo.Systems
         {
             public T Data { get; private set; }
             public int ExpiresAt { get; private set; }
-            public bool Expired { get; private set; }
 
             readonly float AliveForMinutes;
 
@@ -42,7 +40,7 @@ namespace Digi.BuildInfo.Systems
                 if(allocate == null)
                     throw new ArgumentException("Callback to allocate is required", nameof(allocate));
 
-                Expired = true;
+                Data = null;
                 Allocate = allocate;
                 AliveForMinutes = aliveMinutes;
             }
@@ -52,9 +50,8 @@ namespace Digi.BuildInfo.Systems
             /// </summary>
             public void AllocateOrExtend()
             {
-                if(Expired)
+                if(Data == null)
                 {
-                    Expired = false;
                     var handler = BuildInfoMod.Instance.TemporaryMemory;
                     handler.Storage.Add(this);
                     handler.SetUpdateMethods(UpdateFlags.UPDATE_AFTER_SIM, true);
@@ -62,7 +59,7 @@ namespace Digi.BuildInfo.Systems
                     Data = Allocate.Invoke();
 
                     if(Verbose)
-                        DebugLog.PrintHUD(this, $"({TypeExtensions.PrettyName(typeof(T))}) <color=red>allocated!", log: true);
+                        DebugLog.PrintHUD(this, $"({TypeExtensions.PrettyName(typeof(T))}) <c:yellow>allocated!", log: true);
                 }
                 else
                 {
@@ -78,7 +75,6 @@ namespace Digi.BuildInfo.Systems
             /// </summary>
             public void ReleaseData()
             {
-                Expired = true;
                 Data = null;
 
                 if(Verbose)
@@ -102,7 +98,7 @@ namespace Digi.BuildInfo.Systems
 
         public override void UpdateAfterSim(int tick)
         {
-            if(tick % 60 == 0)
+            if(tick % 60 == 14)
                 return;
 
             for(int i = Storage.Count - 1; i >= 0; i--)
