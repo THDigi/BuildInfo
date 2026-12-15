@@ -254,7 +254,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
                 sb.AppendLine("- if the mods cannot be identified, contact BuildInfo's author to get help in identifying the mods.");
                 sb.AppendLine();
                 sb.AppendLine("The problematic events: ");
-                sb.Append(errors);
+                sb.AppendLine(errors);
                 sb.AppendLine("PS: If there's any leaked events (as opposed to overridden), ensure you fully close the game before testing any fixes.");
 
                 string text = sb.ToString();
@@ -432,23 +432,31 @@ namespace Digi.BuildInfo.Features.ModderHelp
 
             protected string CheckEvent(Delegate eventField, Delegate callback)
             {
-                Delegate[] invocations = eventField.GetInvocationList();
-
-                foreach(Delegate del in invocations)
+                Delegate[] invocations = null;
+                if(eventField != null)
                 {
-                    if(del.Method == callback.Method)
-                        return null;
+                    invocations = eventField.GetInvocationList();
+                    foreach(Delegate del in invocations)
+                    {
+                        if(del.Method == callback.Method)
+                            return null;
+                    }
                 }
 
                 StringBuilder sb = new StringBuilder(512);
 
-                sb.Append(PrefixSpacing).Append(ClassName).Append('.').Append(FieldName)
-                    .Append(" - overwritten!")
-                    .AppendLine();
+                sb.Append(PrefixSpacing).Append(ClassName).Append('.').Append(FieldName);
 
-                sb.Append(PrefixSpacing).Append("Callbacks (first one is likely the problem):").AppendLine();
-
-                AppendInvocationsRecursive(sb, invocations);
+                if(invocations != null)
+                {
+                    sb.Append(" - overwritten!").AppendLine();
+                    sb.Append(PrefixSpacing).Append("Callbacks (first one is likely the problem):").AppendLine();
+                    AppendInvocationsRecursive(sb, invocations);
+                }
+                else
+                {
+                    sb.Append(" - overwritten to null!");
+                }
 
                 return sb.ToString();
             }
