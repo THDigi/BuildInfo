@@ -9,6 +9,7 @@ using VRage;
 using VRage.Game;
 using VRage.Game.Components;
 using VRage.Game.ModAPI;
+using VRage.Library.Threading;
 using VRage.Utils;
 
 namespace Digi
@@ -23,9 +24,11 @@ namespace Digi
     [MySessionComponentDescriptor(MyUpdateOrder.NoUpdate, priority: int.MaxValue)]
     public class Log : MySessionComponentBase
     {
-        static Handler handler;
+        static IMyModContext Context;
+        static IHandler handler;
         static bool unloaded = false;
         static long dateStarted;
+        static SpinLockRef HandlerLock = new SpinLockRef();
 
         public const string FILE = "info.log";
         const int DEFAULT_TIME_INFO = 3000;
@@ -59,6 +62,7 @@ namespace Digi
         #region Handling of handler
         public override void LoadData()
         {
+            Context = ModContext;
             MainThreadId = Environment.CurrentManagedThreadId;
             EnsureHandlerCreated();
             handler.Init(this);
@@ -93,17 +97,22 @@ namespace Digi
             handler = null;
         }
 
-        static FastResourceLock HandlerLock = new FastResourceLock();
-
         static void EnsureHandlerCreated(string intendedMessage = null)
         {
             if(unloaded)
-                throw new Exception($"{typeof(Log).FullName} accessed after it was unloaded! Date started: {new DateTime(dateStarted).ToString()}."
-                                    + (intendedMessage != null ? $"\nThe intended message: \"{intendedMessage}\"" : ""));
+            {
+                var e = new Exception($"{typeof(Log).FullName} accessed after it was unloaded! Date started: {new DateTime(dateStarted).ToString()}."
+                                      + (intendedMessage != null ? $"\nThe intended message: \"{intendedMessage}\"" : ""));
+                ModCrash.Throw(Context, e, schedule: true);
+
+                if(handler == null)
+                    handler = new DummyHandler();
+                return;
+            }
 
             if(handler == null)
             {
-                using(HandlerLock.AcquireExclusiveUsing())
+                using(HandlerLock.Acquire())
                 {
                     if(handler == null)
                     {
@@ -259,7 +268,47 @@ namespace Digi
         }
         #endregion Publicly accessible properties and methods
 
-        class Handler
+        interface IHandler
+        {
+            event Action<string> OnError;
+            event Action<string> OnInfo;
+
+            bool AutoClose { get; set; }
+            string ModName { get; set; }
+            ulong WorkshopId { get; }
+
+            void Init(Log sessionComp);
+            void Close();
+
+            void Error(string message, string printText = PRINT_GENERIC_ERROR, int printTime = DEFAULT_TIME_ERROR);
+            void Info(string message, string printText = null, int printTime = DEFAULT_TIME_INFO);
+
+            void IncreaseIndent();
+            void DecreaseIndent();
+            void ResetIndent();
+        }
+
+        class DummyHandler : IHandler
+        {
+            bool IHandler.AutoClose { get; set; }
+            string IHandler.ModName { get; set; }
+            ulong IHandler.WorkshopId { get; }
+
+            event Action<string> IHandler.OnError { add { } remove { } }
+            event Action<string> IHandler.OnInfo { add { } remove { } }
+
+            void IHandler.Init(Log sessionComp) { }
+            void IHandler.Close() { }
+
+            void IHandler.Error(string message, string printText, int printTime) { }
+            void IHandler.Info(string message, string printText, int printTime) { }
+
+            void IHandler.IncreaseIndent() { }
+            void IHandler.DecreaseIndent() { }
+            void IHandler.ResetIndent() { }
+        }
+
+        class Handler : IHandler
         {
             Log sessionComp;
             string modName = string.Empty;
@@ -305,8 +354,11 @@ namespace Digi
                 if(writer != null)
                     return; // already initialized
 
+                if(MyAPIUtilities.Static == null)
+                    throw new Exception("MyAPIUtilities.Static is null");
+
                 if(MyAPIGateway.Utilities == null)
-                    throw new Exception("MyAPIGateway.Utilities is NULL !");
+                    MyAPIGateway.Utilities = MyAPIUtilities.Static;
 
                 try
                 {
@@ -315,10 +367,17 @@ namespace Digi
                 catch(Exception e)
                 {
                     if(e.GetType().Name == "IOException")
-                        MyLog.Default.WriteLine($"ERROR {ModName} mod: couldn't hook its log file for writing, possible causes explained at: https://spaceengineers.wiki.gg/wiki/Modding/Reference/Known_Solutions_to_crashes_or_errors#Error_during_loading_session_/_IOException,_cannot_access_the_file,_used_by_another_process");
+                    {
+                        e = new Exception($"ERROR {ModName} mod: couldn't hook its log file for writing, possible causes explained at: https://spaceengineers.wiki.gg/wiki/Modding/Reference/Known_Solutions_to_crashes_or_errors#Error_during_loading_session_/_IOException,_cannot_access_the_file,_used_by_another_process");
+                        ModCrash.Throw(sessionComp.ModContext, e, schedule: true);
+                        return;
+                    }
 
                     throw;
                 }
+
+                if(MyAPIGateway.Session == null)
+                    throw new Exception("MyAPIGateway.Session is null");
 
                 MyAPIGateway.Session.OnSessionReady += OnSessionReady;
 
