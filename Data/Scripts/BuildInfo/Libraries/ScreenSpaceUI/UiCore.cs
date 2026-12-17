@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Digi.ScreenSpaceUI.Editor;
+using Digi.BuildInfo;
 using Sandbox.ModAPI;
 using VRage.Collections;
 using VRage.Game;
@@ -56,14 +56,14 @@ namespace Digi.ScreenSpaceUI
     }
 
     [Flags]
-    public enum UiCorners
+    public enum UiCorners : byte
     {
         None = 0,
-        TopLeft = 1,
-        TopRight = 2,
-        BottomLeft = 4,
-        BottomRight = 8,
-        All = 15
+        TopLeft = (1 << 0),
+        TopRight = (1 << 1),
+        BottomLeft = (1 << 2),
+        BottomRight = (1 << 3),
+        All = TopLeft | TopRight | BottomLeft | BottomRight,
     }
 
     public enum UiLayout
@@ -90,7 +90,7 @@ namespace Digi.ScreenSpaceUI
         /// <summary>CutSize in window pixels. Written by <see cref="Update"/>.</summary>
         public static int CutPx { get; private set; } = 10;
 
-        public static string Font = MyFontEnum.Debug;
+        public static string Font = MyFontEnum.White;
         public static float TextScale = 0.8f;
         public static float TitleScale = 0.85f;
 
@@ -99,9 +99,9 @@ namespace Digi.ScreenSpaceUI
         public static Color LinkText = new Color(120, 190, 235);
         public static Color LinkHover = new Color(200, 230, 250);
 
-        public static Color PanelFill = new Color(35, 47, 57, 245);
+        public static Color PanelFill = new Color(37, 46, 53);
         public static Color PanelBorder = new Color(58, 74, 86);
-        public static Color ListFill = new Color(39, 53, 64);
+        public static Color ListFill = new Color(41, 54, 62);
         public static Color Divider = new Color(92, 106, 118);
 
         public static Color ButtonFill = new Color(38, 52, 62);
@@ -126,25 +126,152 @@ namespace Digi.ScreenSpaceUI
         public static int BorderThickness = 1;
         /// <summary>The game's current look is square; set a size and corners here to cut them.</summary>
         public static int CutSize = 10;
-        public static UiCorners PanelCorners = UiCorners.None;
-        public static UiCorners ButtonCorners = UiCorners.None;
 
+        public static float DefaultWidth = 200f;
+        public static float DefaultContainerHeight = 120f;
         public static float ButtonHeight = 40f;
+        public static float ButtonSmallHeight = 26f;
         public static float SliderHeight = 44f;
         public static float CheckBoxHeight = 28f;
         public static float ProgressHeight = 24f;
         public static float TitleHeight = 56f;
         public static float SeparatorHeight = 9f;
-        public static float ScrollbarWidth = 14f;
-        public static float WheelStep = 40f;
+        public static float ScrollbarWidth = 24f;
+        public static float WheelStep = 100f;
+
+        public static float OpacityHUD;
+        public static float OpacityUIBg;
+        public static float OpacityContent;
 
         public static void Update()
         {
+            Frame++;
             RectangleF safe = MyScreenSpace.GetSafeGuiArea();
             Scale = safe.Height > 0f ? safe.Height / ReferenceHeight : 1f;
             SafeArea = new Vector2(safe.Width, safe.Height);
             BorderPx = Math.Max(1, (int)Math.Round(BorderThickness * Scale));
             CutPx = (int)Math.Round(CutSize * Scale);
+
+            var cfg = MyAPIGateway.Session?.Config;
+            // defaults from MyConfig
+            OpacityHUD = cfg?.HUDBkOpacity ?? 0.6f;
+            OpacityUIBg = cfg?.UIBkOpacity ?? 0.8f;
+            OpacityContent = cfg?.UIOpacity ?? 1f;
+        }
+
+        /// <summary>Transition alpha modifier for the given color</summary>
+        public static Color TA(Color color, float transitionAlpha)
+        {
+            color.A = (byte)(color.A * transitionAlpha);
+            return color;
+        }
+
+        /// <summary>Transition alpha modifier for the given color</summary>
+        public static void TA(float transitionAlpha, ref Color a)
+        {
+            a.A = (byte)(a.A * transitionAlpha);
+        }
+
+        /// <summary>Transition alpha modifier for the given color</summary>
+        public static void TA(float transitionAlpha, ref Color a, ref Color b)
+        {
+            a.A = (byte)(a.A * transitionAlpha);
+            b.A = (byte)(b.A * transitionAlpha);
+        }
+
+        /// <summary>Transition alpha modifier for the given color</summary>
+        public static void TA(float transitionAlpha, ref Color a, ref Color b, ref Color c)
+        {
+            a.A = (byte)(a.A * transitionAlpha);
+            b.A = (byte)(b.A * transitionAlpha);
+            c.A = (byte)(c.A * transitionAlpha);
+        }
+
+        /// <summary>Transition alpha modifier for the given color</summary>
+        public static void TA(float transitionAlpha, ref Color a, ref Color b, ref Color c, ref Color d)
+        {
+            a.A = (byte)(a.A * transitionAlpha);
+            b.A = (byte)(b.A * transitionAlpha);
+            c.A = (byte)(c.A * transitionAlpha);
+            d.A = (byte)(d.A * transitionAlpha);
+        }
+
+        /// <summary>Updated in HandleInput() therefore does not get paused with game pause</summary>
+        public static int Frame;
+    }
+
+    /// <summary>For calculating transitionAlpha with custom UIs that don't have a screen to provide it.
+    /// Usage: hold a permanent "reference" and mutate with <see cref="Open()"/> and <see cref="Close()"/> methods, then retrieve alpha with <see cref="Alpha()"/>.
+    /// </summary>
+    /// <remarks>This is a struct so it gets copied on pass, if you need it in methods then use <c>ref</c>.</remarks>
+    public struct Transition
+    {
+        public enum Dir : byte { In, Out }
+
+        /// <summary>Optional frame to be read from all the methods. Leave 0 to use <see cref="UiTheme.Frame"/> (which is independent of sim)</summary>
+        public int CustomFrame { private get; set; }
+
+        /// <summary>Returns true if it finished fading out (for the purposes of hiding UI/stopping updating/etc)</summary>
+        public bool FinishedFadingOut
+        {
+            get
+            {
+                int frame = CustomFrame > 0 ? CustomFrame : UiTheme.Frame;
+                int delta = frame - StartFrame;
+                return Direction == Dir.Out && delta > TransitionTicks;
+            }
+        }
+
+        /// <summary>Returns true if it finished fading in (to start reading inputs, etc).</summary>
+        public bool FinishedFadingIn
+        {
+            get
+            {
+                int frame = CustomFrame > 0 ? CustomFrame : UiTheme.Frame;
+                int delta = frame - StartFrame;
+                return Direction == Dir.In && delta > TransitionTicks;
+            }
+        }
+
+        int StartFrame;
+        Dir Direction;
+        int TransitionTicks;
+
+        public Transition(float fadeMs = 200f)
+        {
+            TransitionTicks = (int)Math.Ceiling(fadeMs / MyEngineConstants.UPDATE_STEP_SIZE_IN_MILLISECONDS_SINGLE);
+            Direction = Dir.In;
+            StartFrame = 0;
+            CustomFrame = 0;
+        }
+
+        public void Open()
+        {
+            Direction = Dir.In;
+            StartFrame = CustomFrame > 0 ? CustomFrame : UiTheme.Frame;
+
+            if(TransitionTicks == 0)
+                TransitionTicks = (int)Math.Ceiling(200f / MyEngineConstants.UPDATE_STEP_SIZE_IN_MILLISECONDS_SINGLE);
+        }
+
+        public void Close(int customFrame = -1)
+        {
+            Direction = Dir.Out;
+            StartFrame = CustomFrame > 0 ? CustomFrame : UiTheme.Frame;
+        }
+
+        /// <summary>Calculates alpha (0..1) based on the internal data</summary>
+        public float Alpha
+        {
+            get
+            {
+                // cloned logic and numbers from MyGuiScreenBase.UpdateTransition() 
+                int frame = CustomFrame > 0 ? CustomFrame : UiTheme.Frame;
+                int delta = frame - StartFrame;
+                float alpha = MathHelper.Clamp((float)delta / (float)TransitionTicks, 0f, 1f);
+                alpha = MathHelper.Saturate(alpha * alpha); // clamps 0 to 1
+                return (Direction == Dir.In ? alpha : 1f - alpha);
+            }
         }
     }
 
@@ -178,6 +305,7 @@ namespace Digi.ScreenSpaceUI
     public static class UiDraw
     {
         public static readonly MyStringId FillMaterial = MyStringId.GetOrCompute("Square");
+        public static readonly MyStringId Corner = Constants.MatUI_Corner;
 
         public static void Fill(Rectangle r, Color c, MyScreenSpaceLayer layer)
         {
@@ -187,74 +315,77 @@ namespace Digi.ScreenSpaceUI
             MyScreenSpaceSprite.DrawPixels(FillMaterial, r, null, c, 0f, layer);
         }
 
-        /// <summary>Filled rectangle with 45 degree cut corners, drawn as horizontal strips.</summary>
+        public static void CutBox(Rectangle r, int cut, UiCorners corners, Color fill, Color border, int t,
+            MyScreenSpaceLayer layer)
+        {
+            CutFill(r, cut, corners, fill, layer);
+            CutBorder(r, cut, corners, t, border, layer);
+        }
+
+        /// <summary>Filled rectangle with 45 degree cut corners: rectangles for the body plus one triangle texture per cut corner.</summary>
         public static void CutFill(Rectangle r, int cut, UiCorners corners, Color fill, MyScreenSpaceLayer layer)
         {
             if(fill.A == 0 || r.Width <= 0 || r.Height <= 0) return;
-            if(cut > r.Width / 2) cut = r.Width / 2;
-            if(cut > r.Height / 2) cut = r.Height / 2;
+
             if(cut <= 0 || corners == UiCorners.None)
             {
                 Fill(r, fill, layer);
                 return;
             }
 
+            cut = MathHelper.Clamp(cut, 0, Math.Min(r.Width, r.Height) / 2);
+
             bool tl = (corners & UiCorners.TopLeft) != 0;
             bool tr = (corners & UiCorners.TopRight) != 0;
-            bool bl = (corners & UiCorners.BottomLeft) != 0;
             bool br = (corners & UiCorners.BottomRight) != 0;
+            bool bl = (corners & UiCorners.BottomLeft) != 0;
 
-            int runStart = 0, runL = -1, runR = -1;
-            for(int y = 0; y <= r.Height; y++)
-            {
-                int l = 0, rr = 0;
-                if(y < r.Height)
-                {
-                    if(y < cut)
-                    {
-                        int inset = cut - y;
-                        if(tl) l = inset;
-                        if(tr) rr = inset;
-                    }
-                    int fromBottom = r.Height - 1 - y;
-                    if(fromBottom < cut)
-                    {
-                        int inset = cut - fromBottom;
-                        if(bl && inset > l) l = inset;
-                        if(br && inset > rr) rr = inset;
-                    }
-                }
+            // Body: full-width middle band + top and bottom strips that stop short of cut corners.
+            // All regions are disjoint, so semi-transparent fills don't double up.
+            Fill(new Rectangle(r.X, r.Y + cut, r.Width, r.Height - cut * 2), fill, layer);
 
-                if(y == r.Height || l != runL || rr != runR)
-                {
-                    if(y > runStart && runL >= 0)
-                    {
-                        Fill(new Rectangle(r.X + runL, r.Y + runStart, r.Width - runL - runR, y - runStart), fill, layer);
-                    }
-                    runStart = y;
-                    runL = l;
-                    runR = rr;
-                }
-            }
+            int topL = tl ? cut : 0, topR = tr ? cut : 0;
+            Fill(new Rectangle(r.X + topL, r.Y, r.Width - topL - topR, cut), fill, layer);
+
+            int botL = bl ? cut : 0, botR = br ? cut : 0;
+            Fill(new Rectangle(r.X + botL, r.Bottom - cut, r.Width - botL - botR, cut), fill, layer);
+
+            if(tl) DrawCorner(Corner, r, cut, 0, fill, layer);
+            if(tr) DrawCorner(Corner, r, cut, 1, fill, layer);
+            if(br) DrawCorner(Corner, r, cut, 2, fill, layer);
+            if(bl) DrawCorner(Corner, r, cut, 3, fill, layer);
         }
 
-        /// <summary>Outline matching CutFill: four edges plus a rotated quad per cut corner.</summary>
-        public static void CutBorder(Rectangle rect, int cut, UiCorners corners, int thickness, Color color, MyScreenSpaceLayer layer)
+        /// <summary>Border rectangle with support for cut corners.</summary>
+        public static void CutBorder(Rectangle r, int cut, UiCorners corners, int thickness, Color color, MyScreenSpaceLayer layer)
         {
-            if(color.A == 0 || thickness <= 0 || rect.Width <= 0 || rect.Height <= 0) return;
-            if(cut > rect.Width / 2) cut = rect.Width / 2;
-            if(cut > rect.Height / 2) cut = rect.Height / 2;
-            if(cut < 0 || corners == UiCorners.None) cut = 0;
+            if(color.A == 0 || thickness <= 0 || r.Width <= 0 || r.Height <= 0)
+                return;
 
-            int tl = (corners & UiCorners.TopLeft) != 0 ? cut : 0;
-            int tr = (corners & UiCorners.TopRight) != 0 ? cut : 0;
-            int bl = (corners & UiCorners.BottomLeft) != 0 ? cut : 0;
-            int br = (corners & UiCorners.BottomRight) != 0 ? cut : 0;
+            if(corners == UiCorners.None)
+                cut = 0;
+            else
+                cut = MathHelper.Clamp(cut, 0, Math.Min(r.Width, r.Height) / 2);
 
-            Fill(new Rectangle(rect.X + tl, rect.Y, rect.Width - tl - tr, thickness), color, layer);
-            Fill(new Rectangle(rect.X + bl, rect.Bottom - thickness, rect.Width - bl - br, thickness), color, layer);
-            Fill(new Rectangle(rect.X, rect.Y + tl, thickness, rect.Height - tl - bl), color, layer);
-            Fill(new Rectangle(rect.Right - thickness, rect.Y + tr, thickness, rect.Height - tr - br), color, layer);
+            bool btl = (corners & UiCorners.TopLeft) != 0 && cut > 0;
+            bool btr = (corners & UiCorners.TopRight) != 0 && cut > 0;
+            bool bbr = (corners & UiCorners.BottomRight) != 0 && cut > 0;
+            bool bbl = (corners & UiCorners.BottomLeft) != 0 && cut > 0;
+
+            int tl = btl ? cut : 0;
+            int tr = btr ? cut : 0;
+            int br = bbr ? cut : 0;
+            int bl = bbl ? cut : 0;
+
+            Fill(new Rectangle(r.X + tl, r.Y, r.Width - tl - tr, thickness), color, layer);
+            Fill(new Rectangle(r.X + bl, r.Bottom - thickness, r.Width - bl - br, thickness), color, layer);
+            Fill(new Rectangle(r.X, r.Y + tl, thickness, r.Height - tl - bl), color, layer);
+            Fill(new Rectangle(r.Right - thickness, r.Y + tr, thickness, r.Height - tr - br), color, layer);
+
+            // Inward shift per axis: aligns with the pixel-row staircase of CutFill,
+            const float InwardShift = 0f;
+            // thickness / (2 * sqrt2) moves the centerline half a thickness inward (perpendicular to the diagonal).
+            float shift = InwardShift + thickness * 0.35355339f;
 
             for(int k = 0; k < 4; k++)
             {
@@ -264,29 +395,52 @@ namespace Digi.ScreenSpaceUI
                 float x0, y0, x1, y1;
                 switch(k)
                 {
-                    case 0: x0 = rect.X; y0 = rect.Y + s; x1 = rect.X + s; y1 = rect.Y; break;
-                    case 1: x0 = rect.Right - s; y0 = rect.Y; x1 = rect.Right; y1 = rect.Y + s; break;
-                    case 2: x0 = rect.X; y0 = rect.Bottom - s; x1 = rect.X + s; y1 = rect.Bottom; break;
-                    default: x0 = rect.Right - s; y0 = rect.Bottom; x1 = rect.Right; y1 = rect.Bottom - s; break;
+                    case 0: x0 = r.X; y0 = r.Y + s; x1 = r.X + s; y1 = r.Y; break;
+                    case 1: x0 = r.Right - s; y0 = r.Y; x1 = r.Right; y1 = r.Y + s; break;
+                    case 2: x0 = r.X; y0 = r.Bottom - s; x1 = r.X + s; y1 = r.Bottom; break;
+                    default: x0 = r.Right - s; y0 = r.Bottom; x1 = r.Right; y1 = r.Bottom - s; break;
                 }
 
-                float dx = x1 - x0, dy = y1 - y0;
+                // inward direction for this corner (towards the rect center)
+                float sx = (k == 0 || k == 2) ? 1f : -1f;
+                float sy = k < 2 ? 1f : -1f;
+
+                float dx = x1 - x0;
+                float dy = y1 - y0;
                 float len = (float)Math.Sqrt(dx * dx + dy * dy) + 1f;
-                var dest = new Rectangle(
-                    (int)Math.Round((x0 + x1) * 0.5f - len * 0.5f),
-                    (int)Math.Round((y0 + y1) * 0.5f - thickness * 0.5f),
-                    (int)Math.Ceiling(len), thickness);
+                int w = (int)Math.Ceiling(len);
+
+                // center of the quad, moved inward
+                float cx = (x0 + x1) * 0.5f + sx * shift;
+                float cy = (y0 + y1) * 0.5f + sy * shift;
+
+                // size first, then position from the integer size so the rotation pivot is the intended center
+                var dest = new Rectangle((int)Math.Round(cx - w * 0.5f), (int)Math.Round(cy - thickness * 0.5f), w, thickness);
 
                 // y is down, so atan2 gives the clockwise angle the sprite API expects
                 MyScreenSpaceSprite.DrawPixels(FillMaterial, dest, null, color, (float)Math.Atan2(dy, dx), layer);
             }
         }
 
-        public static void CutBox(Rectangle r, int cut, UiCorners corners, Color fill, Color border, int t,
-            MyScreenSpaceLayer layer)
+        /// <summary>
+        /// Draws a corner texture in a cut x cut cell. k: 0=TL, 1=TR, 2=BR, 3=BL.
+        /// The texture is authored for BL; each step rotates it 90 degrees clockwise
+        /// (square cell, so the rotation stays inside the cell).
+        /// </summary>
+        static void DrawCorner(MyStringId material, Rectangle rect, int cut, int k, Color color, MyScreenSpaceLayer layer)
         {
-            CutFill(r, cut, corners, fill, layer);
-            CutBorder(r, cut, corners, t, border, layer);
+            int x, y;
+            switch(k)
+            {
+                case 0: x = rect.X; y = rect.Y; break; // top-left
+                case 1: x = rect.Right - cut; y = rect.Y; break; // top-right
+                case 2: x = rect.Right - cut; y = rect.Bottom - cut; break; // bottom-right
+                case 3: x = rect.X; y = rect.Bottom - cut; break; // bottom-left
+                default: return;
+            }
+
+            float angle = k * MathHelper.PiOver2;
+            MyScreenSpaceSprite.DrawPixels(material, new Rectangle(x, y, cut, cut), null, color, angle, layer);
         }
     }
 
@@ -295,6 +449,8 @@ namespace Digi.ScreenSpaceUI
         /// <summary>Relative to the parent, in layout units. Containers overwrite it when they stack.</summary>
         public Vector2 Position;
         public Vector2 Size;
+
+        /// <summary>Whether this specific element should be visible. To get whether it actually is visible use <see cref="IsVisible"/> instead.</summary>
         public bool Visible = true;
         public bool Enabled = true;
         /// <summary>When false the mouse passes through (labels, images).</summary>
@@ -303,9 +459,27 @@ namespace Digi.ScreenSpaceUI
         public bool FillParentLayout;
         public object Tag;
 
+        // TODO implement tooltips properly
         public string Tooltip;
 
         public UiElementBase Parent { get; private set; }
+
+        /// <summary>Check this and all parents for visibility, if any is not visible this returns false</summary>
+        public bool IsVisible
+        {
+            get
+            {
+                var e = this;
+                while(e != null)
+                {
+                    if(!e.Visible)
+                        return false;
+
+                    e = e.Parent;
+                }
+                return true;
+            }
+        }
 
         public readonly ListReader<UiElementBase> Children;
         readonly List<UiElementBase> _children = new List<UiElementBase>();
@@ -318,7 +492,7 @@ namespace Digi.ScreenSpaceUI
         public bool Selected { get; internal set; }
         public bool Pressed { get; internal set; }
         /// <summary>Absolute position in window pixels, refreshed every Draw / HitTest.</summary>
-        public Vector2 Abs { get; private set; }
+        public Vector2 PositionAbs { get; private set; }
         /// <summary>Absolute rectangle in window pixels (edges are rounded, so neighbours never gap).</summary>
         public Rectangle Rect { get; private set; }
 
@@ -327,7 +501,7 @@ namespace Digi.ScreenSpaceUI
             Children = _children;
         }
 
-        public void Add(UiElementBase child)
+        public virtual void Add(UiElementBase child)
         {
             if(child == null || child == this)
                 return;
@@ -359,10 +533,10 @@ namespace Digi.ScreenSpaceUI
         public void Place(Vector2 origin)
         {
             float s = UiTheme.Scale;
-            Abs = new Vector2(origin.X + Position.X * s, origin.Y + Position.Y * s);
-            int x0 = (int)Math.Round(Abs.X);
-            int y0 = (int)Math.Round(Abs.Y);
-            Rect = new Rectangle(x0, y0, (int)Math.Round(Abs.X + Size.X * s) - x0, (int)Math.Round(Abs.Y + Size.Y * s) - y0);
+            PositionAbs = new Vector2(origin.X + Position.X * s, origin.Y + Position.Y * s);
+            int x0 = (int)Math.Round(PositionAbs.X);
+            int y0 = (int)Math.Round(PositionAbs.Y);
+            Rect = new Rectangle(x0, y0, (int)Math.Round(PositionAbs.X + Size.X * s) - x0, (int)Math.Round(PositionAbs.Y + Size.Y * s) - y0);
         }
 
         /// <summary>Topmost mouse-blocking element under a window-pixel point, or null. Children are clipped to their parent.</summary>
@@ -378,7 +552,7 @@ namespace Digi.ScreenSpaceUI
 
             for(int i = Children.Count - 1; i >= 0; i--)
             {
-                UiElementBase hit = Children[i].HitTest(p, Abs);
+                UiElementBase hit = Children[i].HitTest(p, PositionAbs);
                 if(hit != null)
                     return hit;
             }
@@ -386,21 +560,21 @@ namespace Digi.ScreenSpaceUI
             return BlocksMouse ? this : null;
         }
 
-        public virtual void Draw(MyScreenSpaceLayer layer, Vector2 origin)
+        public virtual void Draw(MyScreenSpaceLayer layer, Vector2 origin, float transitionAlpha)
         {
             if(!Visible)
                 return;
 
             Place(origin);
-            OnDraw(layer);
+            OnDraw(layer, transitionAlpha);
 
             foreach(UiElementBase c in Children)
             {
-                c.Draw(layer, Abs);
+                c.Draw(layer, PositionAbs, transitionAlpha);
             }
         }
 
-        protected virtual void OnDraw(MyScreenSpaceLayer layer) { }
+        protected virtual void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha) { }
 
         /// <summary>Measures / lays out. Leaf elements size themselves here.</summary>
         public virtual void Update() { }
@@ -411,6 +585,11 @@ namespace Digi.ScreenSpaceUI
         public virtual void OnMouseUp(Vector2 p, bool inside) { }
         /// <summary>Return true if the wheel was consumed; otherwise it bubbles to the parent.</summary>
         public virtual bool OnMouseWheel(int delta) { return false; }
+
+        public override string ToString()
+        {
+            return $"{Tag as string ?? GetType().Name}"; // ({Position.X:0},{Position.Y:0}|{Size.X:0}x{Size.Y:0})";
+        }
     }
 
     /// <summary>Invisible group that can stack its children.</summary>
@@ -429,47 +608,59 @@ namespace Digi.ScreenSpaceUI
         /// <summary>Vertical layouts give every child the full inner width.</summary>
         public bool StretchContentWidth = true;
 
+        /// <summary>Automatic new rows for horizontal or automatic columns for vertical</summary>
+        public bool Wrap = false;
+
         public UiContainer()
         {
+            Size = new Vector2(UiTheme.DefaultWidth, UiTheme.DefaultContainerHeight);
             BlocksMouse = false;
         }
 
         public override void Update()
         {
-            int count = Children.Count;
+            UpdateLayout(this, Layout, Spacing, Padding, Header, FitHeight, StretchContentWidth, Wrap);
+        }
+
+        internal static void UpdateLayout(UiElementBase e, UiLayout Layout, float spacing = 6f, float padding = 0f, float header = 0f, bool fit = false, bool stretch = true, bool wrap = false)
+        {
+            int count = e.Children.Count;
             for(int i = 0; i < count; i++)
             {
-                UiElementBase c = Children[i];
-                c.Active = Active && c.Enabled;
+                UiElementBase c = e.Children[i];
+                c.Active = e.Active && c.Enabled;
             }
 
             if(Layout == UiLayout.None)
             {
                 for(int i = 0; i < count; i++)
                 {
-                    if(Children[i].Visible) Children[i].Update();
+                    if(e.Children[i].Visible)
+                        e.Children[i].Update();
                 }
                 return;
             }
 
             bool vertical = Layout == UiLayout.Vertical;
-            float innerW = Size.X - 2f * Padding;
-            float innerH = Size.Y - Header - 2f * Padding;
+            float innerW = e.Size.X - 2f * padding;
+            float innerH = e.Size.Y - header - 2f * padding;
             float used = 0f;
             int shown = 0, fillCount = 0;
 
             // 1) everything that sizes itself
             for(int i = 0; i < count; i++)
             {
-                UiElementBase c = Children[i];
+                UiElementBase c = e.Children[i];
                 if(!c.Visible) continue;
 
                 shown++;
 
-                if(vertical && StretchContentWidth)
+                // in a wrapping vertical layout children keep their own width (columns)
+                if(vertical && stretch && !wrap)
                     c.Size.X = innerW;
 
-                if(c.FillParentLayout)
+                // Fill makes no sense along a wrapping axis, so it is ignored when wrapping
+                if(c.FillParentLayout && !wrap)
                 {
                     fillCount++;
                     continue;
@@ -482,11 +673,11 @@ namespace Digi.ScreenSpaceUI
             // 2) the leftover goes to Fill children
             if(fillCount > 0)
             {
-                float free = (vertical ? innerH : innerW) - used - Spacing * (shown - 1);
+                float free = (vertical ? innerH : innerW) - used - spacing * (shown - 1);
                 float each = free > 0f ? free / fillCount : 0f;
                 for(int i = 0; i < count; i++)
                 {
-                    UiElementBase c = Children[i];
+                    UiElementBase c = e.Children[i];
                     if(!c.Visible || !c.FillParentLayout) continue;
 
                     if(vertical)
@@ -498,13 +689,24 @@ namespace Digi.ScreenSpaceUI
             }
 
             // 3) positions
+            if(wrap)
+            {
+                float contentSize = PlaceWrapped(e, vertical, innerW, innerH, spacing, padding, header);
+
+                // Vertical wrapping needs a fixed height to know where to break, so fit only applies to horizontal.
+                if(fit && !vertical)
+                    e.Size.Y = header + 2f * padding + contentSize;
+
+                return;
+            }
+
             float rowHeight = innerH;
-            if(!vertical && FitHeight)
+            if(!vertical && fit)
             {
                 rowHeight = 0f;
                 for(int i = 0; i < count; i++)
                 {
-                    var c = Children[i];
+                    var c = e.Children[i];
                     if(c.Visible && c.Size.Y > rowHeight)
                         rowHeight = c.Size.Y;
                 }
@@ -513,29 +715,76 @@ namespace Digi.ScreenSpaceUI
             float pos = 0f;
             for(int i = 0; i < count; i++)
             {
-                UiElementBase c = Children[i];
-                if(!c.Visible) continue;
+                UiElementBase c = e.Children[i];
+                if(!c.Visible)
+                    continue;
 
                 if(vertical)
                 {
-                    c.Position = new Vector2(Padding, Padding + Header + pos);
-                    pos += c.Size.Y + Spacing;
+                    c.Position = new Vector2(padding, padding + header + pos);
+                    pos += c.Size.Y + spacing;
                 }
                 else
                 {
-                    c.Position = new Vector2(Padding + pos, Padding + Header + (rowHeight - c.Size.Y) * 0.5f);
-                    pos += c.Size.X + Spacing;
+                    //c.Position = new Vector2(padding + pos, padding + header + (rowHeight - c.Size.Y) * 0.5f);
+                    c.Position = new Vector2(padding + pos, padding + header);
+                    pos += c.Size.X + spacing;
                 }
             }
 
-            if(FitHeight)
+            if(fit)
             {
-                float content = vertical ? (shown > 0 ? pos - Spacing : 0f) : rowHeight;
-                Size.Y = Header + 2f * Padding + content;
+                float content = vertical ? (shown > 0 ? pos - spacing : 0f) : rowHeight;
+                e.Size.Y = header + 2f * padding + content;
             }
+        }
+
+        /// <summary>
+        /// Flow layout. Horizontal: fills rows left to right, starts a new row when the next child would pass innerW.
+        /// Vertical: fills columns top to bottom, starts a new column when the next child would pass innerH.
+        /// Returns the used extent along the cross axis (total height for horizontal, total width for vertical).
+        /// </summary>
+        static float PlaceWrapped(UiElementBase e, bool vertical, float innerW, float innerH, float spacing, float padding, float header)
+        {
+            float limit = vertical ? innerH : innerW;
+            float main = 0f;        // position along the flow direction within the current line
+            float cross = 0f;       // offset of the current line along the other axis
+            float lineSize = 0f;    // biggest cross size in the current line
+            int inLine = 0;
+
+            int count = e.Children.Count;
+            for(int i = 0; i < count; i++)
+            {
+                UiElementBase c = e.Children[i];
+                if(!c.Visible) continue;
+
+                float mainSize = vertical ? c.Size.Y : c.Size.X;
+                float crossSize = vertical ? c.Size.X : c.Size.Y;
+
+                // break the line, but never leave a line empty (oversized children get their own line)
+                if(inLine > 0 && main + mainSize > limit)
+                {
+                    cross += lineSize + spacing;
+                    main = 0f;
+                    lineSize = 0f;
+                    inLine = 0;
+                }
+
+                if(vertical)
+                    c.Position = new Vector2(padding + cross, padding + header + main);
+                else
+                    c.Position = new Vector2(padding + main, padding + header + cross);
+
+                main += mainSize + spacing;
+                if(crossSize > lineSize) lineSize = crossSize;
+                inLine++;
+            }
+
+            return inLine > 0 ? cross + lineSize : 0f;
         }
     }
 
+    /// <summary>A container with input and hit handling. Does not block game input, need a <see cref="UiScreenBase"/> for that.</summary>
     public sealed class UiRoot : UiContainer
     {
         public MyScreenSpaceLayer Layer = MyScreenSpaceLayer.AboveHud;
@@ -675,14 +924,25 @@ namespace Digi.ScreenSpaceUI
             base.Update();
         }
 
-        public void Draw()
+        public void Draw(float transitionAlpha)
         {
-            Draw(Layer, Origin);
+            Draw(Layer, Origin, transitionAlpha);
 
-            if(SelectedElement != null)
+            if(SelectedElement != null && SelectedElement.IsVisible)
             {
-                UiDraw.CutBorder(SelectedElement.Rect, 0, UiCorners.None, 1, UiTheme.BorderSelected, MyScreenSpaceLayer.AboveEverything);
+                // TODO: make individual elements draw their own selection
+                UiDraw.CutBorder(SelectedElement.Rect, 0, UiCorners.None, 1, UiTheme.TA(UiTheme.BorderSelected, transitionAlpha), MyScreenSpaceLayer.AboveEverything);
             }
         }
+    }
+
+    internal interface IUiEditor_Corners
+    {
+        UiCorners Corners { get; set; }
+    }
+
+    internal interface IUiEditor_TextInput
+    {
+        UiLabel Label { get; }
     }
 }

@@ -1,19 +1,14 @@
 using System;
 using System.Globalization;
-using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
-using Digi.BuildInfo.Features;
 using Sandbox.ModAPI;
-using VRage.Game;
 using VRage.Game.GUI.TextPanel;
-using VRage.Input;
+using VRage.Game.ModAPI;
 using VRage.Utils;
 using VRageMath;
 
 namespace Digi.ScreenSpaceUI
 {
-    // UiLabel, UiImage, UiSeparator, UiPanel, UiButton, UiCheckBox, UiSlider, UiProgressBar, UiScrollbar, UiScrollView.
     // Interactive widgets raise events: Click, Toggled, ValueChanged, Scrolled, LinkClicked.
     // Widgets that show text own a UiLabel (a public field) that is not part of the child list, so a stacking
     // parent never lays it out; set its Text / Font / Scale / TextColor like any other label.
@@ -26,16 +21,23 @@ namespace Digi.ScreenSpaceUI
     /// Width follows the text too, unless Wrap is on or Align is not LEFT; then it comes from Size.X
     /// (set it, or let a vertical parent stretch it).
     /// </summary>
-    public class UiLabel : UiElementBase
+    public class UiLabel : UiElementBase, IUiEditor_TextInput
     {
         /// <summary>The parsed text, e.g. to read Rich.Size.</summary>
         public readonly RichText Rich = new RichText();
+
+        UiLabel IUiEditor_TextInput.Label => this;
 
         public string Font = UiTheme.Font;
         /// <summary>The game's text scale (not a layout unit); the game itself scales it with the resolution.</summary>
         public float Scale = UiTheme.TextScale;
         public Color TextColor = UiTheme.Text;
-        public bool Wrap;
+
+        /// <summary>Word-wrap to next lines if too wide.</summary>
+        public bool Wrap = false;
+
+        /// <summary>Whether word wrap is allowed to split words</summary>
+        public bool WrapSplitWords = false;
 
         /// <summary>Change height based on text size. Affects width if Wrap is false and Align is not LEFT</summary>
         public bool AutoSize = true;
@@ -75,7 +77,7 @@ namespace Digi.ScreenSpaceUI
             Rich.LinkHoverColor = UiTheme.LinkHover;
 
             bool useSizeX = Wrap || Align != TextAlignment.LEFT;
-            Vector2 s = Rich.Layout(Wrap ? Size.X : float.PositiveInfinity);
+            Vector2 s = Rich.Layout(Wrap ? Size.X : float.PositiveInfinity, WrapSplitWords);
             if(AutoSize)
             {
                 Size.Y = s.Y;
@@ -84,13 +86,15 @@ namespace Digi.ScreenSpaceUI
             }
         }
 
-        protected override void OnDraw(MyScreenSpaceLayer layer)
+        protected override void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha)
         {
             float oy = Math.Max(0f, VerticalCenter ? (Size.Y - Rich.LayoutSize.Y) * 0.5f : 0f);
             textOrigin = new Vector2(Rect.X, Rect.Y + (float)Math.Round(oy * UiTheme.Scale));
 
             string hover = (Rich.HasLinks && Hovered && Active) ? Rich.HitTestLink(textOrigin, Rect.Width, Align, UiInput.Cursor) : null;
-            Rich.Draw(textOrigin, Rect.Width, Align, Active ? TextColor : UiTheme.TextDisabled, layer, hover);
+
+            Rich.DefaultColor = Active ? TextColor : UiTheme.TextDisabled;
+            Rich.Draw(layer, textOrigin, Align, Rect.Width, hover, transitionAlpha);
         }
 
         public override void OnMouseUp(Vector2 p, bool inside)
@@ -106,9 +110,22 @@ namespace Digi.ScreenSpaceUI
 
     public class UiImage : UiElementBase
     {
+        /// <summary>Can be one of (found in this order):<list type="number">
+        /// <item>TransparentMaterial definition subtypeId</item>
+        /// <item>LCDTexture definition subtypeId</item>
+        /// <item>GUITexture definition subtypeId</item>
+        /// <item>"TypeId/SubtypeId" of a definition to use its Icons[0]</item>
+        /// <item><see cref="IMyGeneratedTexture.Name"/></item>
+        /// </list></summary>
         public MyStringId Material;
+
+        /// <summary>Color multiplier</summary>
         public Color Tint = Color.White;
-        public Rectangle? Source;
+
+        /// <summary>Pixel region of the texture to use. Null to use the entire texture.</summary>
+        public Rectangle? UV;
+
+        /// <summary>Clockwise radians</summary>
         public float Rotation;
 
         public UiImage(string material, float width, float height)
@@ -118,9 +135,9 @@ namespace Digi.ScreenSpaceUI
             BlocksMouse = false;
         }
 
-        protected override void OnDraw(MyScreenSpaceLayer layer)
+        protected override void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha)
         {
-            MyScreenSpaceSprite.DrawPixels(Material, Rect, Source, Tint, Rotation, layer);
+            MyScreenSpaceSprite.DrawPixels(Material, Rect, UV, UiTheme.TA(Tint, transitionAlpha), Rotation, layer);
         }
     }
 
@@ -133,25 +150,27 @@ namespace Digi.ScreenSpaceUI
             BlocksMouse = false;
         }
 
-        protected override void OnDraw(MyScreenSpaceLayer layer)
+        protected override void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha)
         {
-            UiDraw.Fill(new Rectangle(Rect.X, Rect.Y + Rect.Height / 2, Rect.Width, UiTheme.BorderPx), UiTheme.Divider, layer);
+            UiDraw.Fill(new Rectangle(Rect.X, Rect.Y + Rect.Height / 2, Rect.Width, UiTheme.BorderPx), UiTheme.Divider * transitionAlpha, layer);
         }
     }
 
-    // ====================================================================== panel
-
     /// <summary>Window / group background with an optional centred title and divider.</summary>
-    public class UiPanel : UiContainer
+    public class UiPanel : UiContainer, IUiEditor_Corners, IUiEditor_TextInput
     {
         public Color Background = UiTheme.PanelFill;
         public Color Border = UiTheme.PanelBorder;
+
+        public UiCorners Corners { get; set; } = UiCorners.None;
         /// <summary>Layout units.</summary>
         public int CutSize = UiTheme.CutSize;
-        public UiCorners Corners = UiTheme.PanelCorners;
+
         public bool DrawBackground = true;
+        public bool UsePlayerOpacity = true;
 
         public readonly UiLabel TitleLabel = new UiLabel();
+        UiLabel IUiEditor_TextInput.Label => TitleLabel;
 
         public UiPanel()
         {
@@ -182,18 +201,25 @@ namespace Digi.ScreenSpaceUI
             base.Update();
         }
 
-        protected override void OnDraw(MyScreenSpaceLayer layer)
+        protected override void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha)
         {
             float s = UiTheme.Scale;
             if(DrawBackground)
             {
-                UiDraw.CutBox(Rect, (int)Math.Round(CutSize * s), Corners, Background, Border, UiTheme.BorderPx, layer);
+                Color bgColor = Background;
+                Color borderColor = Border;
+
+                if(UsePlayerOpacity)
+                    bgColor = UiTheme.TA(bgColor, UiTheme.OpacityUIBg);
+
+                UiTheme.TA(transitionAlpha, ref bgColor, ref borderColor);
+                UiDraw.CutBox(Rect, (int)Math.Round(CutSize * s), Corners, bgColor, borderColor, UiTheme.BorderPx, layer);
             }
 
             bool hasTitle = !string.IsNullOrEmpty(TitleLabel.Rich.Text);
             if(hasTitle)
             {
-                TitleLabel.Draw(layer, Abs);
+                TitleLabel.Draw(layer, PositionAbs, transitionAlpha);
                 int pad = (int)Math.Round(Padding * s);
                 UiDraw.Fill(new Rectangle(Rect.X + pad, Rect.Y + (int)Math.Round(UiTheme.TitleHeight * s),
                     Rect.Width - 2 * pad, UiTheme.BorderPx), UiTheme.Divider, layer);
@@ -201,20 +227,27 @@ namespace Digi.ScreenSpaceUI
         }
     }
 
-    public class UiButton : UiElementBase
+    public class UiButton : UiElementBase, IUiEditor_Corners, IUiEditor_TextInput
     {
         public readonly UiLabel Label = new UiLabel();
+        public UiCorners Corners { get; set; } = UiCorners.None;
+        UiLabel IUiEditor_TextInput.Label => Label;
+
+        /// <summary>Optional color multiplier for the background and border</summary>
+        public Color? Tint;
 
         public event Action<UiButton> Click;
 
-        public UiButton(string markup, Action<UiButton> onClick = null)
+        public UiButton(string label, string tooltip = null, Action<UiButton> onClick = null)
         {
-            Size.Y = UiTheme.ButtonHeight;
-            Label.Rich.SetText(markup);
+            Size = new Vector2(UiTheme.DefaultWidth, UiTheme.ButtonHeight);
+            Label.Rich.SetText(label);
             Label.Align = TextAlignment.CENTER;
             Label.AutoSize = false;
             Label.VerticalCenter = true;
-            if(onClick != null) Click += onClick;
+            Tooltip = tooltip;
+            if(onClick != null)
+                Click += onClick;
         }
 
         public override void Update()
@@ -224,28 +257,36 @@ namespace Digi.ScreenSpaceUI
             Label.Update();
         }
 
-        protected override void OnDraw(MyScreenSpaceLayer layer)
+        protected override void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha)
         {
-            Color fill = UiTheme.ButtonFill;
-            Color border = UiTheme.ButtonBorder;
+            Color fillColor = UiTheme.ButtonFill;
+            Color borderColor = UiTheme.ButtonBorder;
 
             if(Active)
             {
                 if(Pressed)
-                    fill = UiTheme.ButtonPressedFill;
+                    fillColor = UiTheme.ButtonPressedFill;
                 else if(Selected)
-                    fill = UiTheme.ButtonSelectedFill;
+                    fillColor = UiTheme.ButtonSelectedFill;
                 else if(Hovered)
-                    fill = UiTheme.ButtonHoverFill;
+                    fillColor = UiTheme.ButtonHoverFill;
 
                 if(Hovered || Pressed)
-                    border = UiTheme.ButtonHoverBorder;
+                    borderColor = UiTheme.ButtonHoverBorder;
             }
             else
-                fill = UiTheme.ButtonDisabledFill;
+                fillColor = UiTheme.ButtonDisabledFill;
 
-            UiDraw.CutBox(Rect, UiTheme.CutPx, UiTheme.ButtonCorners, fill, border, UiTheme.BorderPx, layer);
-            Label.Draw(layer, Abs);
+            if(Tint.HasValue)
+            {
+                var tint = Tint.Value.ToVector4();
+                fillColor = new Color(fillColor.ToVector4() * tint);
+                borderColor = new Color(borderColor.ToVector4() * tint);
+            }
+
+            UiTheme.TA(transitionAlpha, ref fillColor, ref borderColor);
+            UiDraw.CutBox(Rect, UiTheme.CutPx, Corners, fillColor, borderColor, UiTheme.BorderPx, layer);
+            Label.Draw(layer, PositionAbs, transitionAlpha);
         }
 
         public override void OnMouseUp(Vector2 p, bool inside)
@@ -255,19 +296,21 @@ namespace Digi.ScreenSpaceUI
         }
     }
 
-    public class UiCheckBox : UiElementBase
+    public class UiCheckBox : UiElementBase, IUiEditor_Corners, IUiEditor_TextInput
     {
         const float boxSize = 20f;
         const float labelGap = 10f;
 
         public readonly UiLabel Label = new UiLabel();
+        UiLabel IUiEditor_TextInput.Label => Label;
+        public UiCorners Corners { get; set; } = UiCorners.None;
         public bool Checked;
 
         public event Action<UiCheckBox> Toggled;
 
         public UiCheckBox(string markup, bool isChecked = false, Action<UiCheckBox> onToggled = null)
         {
-            Size.Y = UiTheme.CheckBoxHeight;
+            Size = new Vector2(UiTheme.DefaultWidth, UiTheme.CheckBoxHeight);
             Checked = isChecked;
             Label.Rich.SetText(markup);
             Label.AutoSize = true;
@@ -285,20 +328,23 @@ namespace Digi.ScreenSpaceUI
             Size.Y = Label.Size.Y;
         }
 
-        protected override void OnDraw(MyScreenSpaceLayer layer)
+        protected override void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha)
         {
             float s = UiTheme.Scale;
             int side = (int)Math.Round(boxSize * s);
             var box = new Rectangle(Rect.X, Rect.Y + (Rect.Height - side) / 2, side, side);
-            Color border = (Active && (Hovered || Pressed)) ? UiTheme.ButtonHoverBorder : UiTheme.ButtonBorder;
-            UiDraw.CutBox(box, 0, UiCorners.None, Active ? UiTheme.ButtonFill : UiTheme.ButtonDisabledFill, border, UiTheme.BorderPx, layer);
+
+            Color fillColor = Active ? UiTheme.ButtonFill : UiTheme.ButtonDisabledFill;
+            Color borderColor = (Active && (Hovered || Pressed)) ? UiTheme.ButtonHoverBorder : UiTheme.ButtonBorder;
+            UiTheme.TA(transitionAlpha, ref fillColor, ref borderColor);
+            UiDraw.CutBox(box, UiTheme.CutPx, Corners, fillColor, borderColor, UiTheme.BorderPx, layer);
             if(Checked)
             {
                 int inset = (int)Math.Round(4f * s);
-                UiDraw.Fill(new Rectangle(box.X + inset, box.Y + inset, box.Width - 2 * inset, box.Height - 2 * inset),
-                    Active ? UiTheme.Accent : UiTheme.ScrollThumb, layer);
+                var color = UiTheme.TA(Active ? UiTheme.Accent : UiTheme.ScrollThumb, transitionAlpha);
+                UiDraw.Fill(new Rectangle(box.X + inset, box.Y + inset, box.Width - 2 * inset, box.Height - 2 * inset), color, layer);
             }
-            Label.Draw(layer, Abs);
+            Label.Draw(layer, PositionAbs, transitionAlpha);
         }
 
         public override void OnMouseUp(Vector2 p, bool inside)
@@ -337,7 +383,7 @@ namespace Digi.ScreenSpaceUI
 
         public UiSlider(float min, float max, float value, Action<UiSlider> onChanged = null)
         {
-            Size.Y = UiTheme.SliderHeight;
+            Size = new Vector2(UiTheme.DefaultWidth, UiTheme.SliderHeight);
             Min = min;
             Max = max;
             Value = value;
@@ -376,7 +422,7 @@ namespace Digi.ScreenSpaceUI
             float span = boxWidth - (2f * trackInset + thumbWidth) * s;
             if(span <= 0f) return;
 
-            float t = (p.X - Abs.X - (trackInset + thumbWidth * 0.5f) * s) / span;
+            float t = (p.X - PositionAbs.X - (trackInset + thumbWidth * 0.5f) * s) / span;
             if(t < 0f) t = 0f;
             if(t > 1f) t = 1f;
 
@@ -390,14 +436,17 @@ namespace Digi.ScreenSpaceUI
         public override void OnMouseDown(Vector2 p) { SetFromCursor(p); }
         public override void OnMouseDrag(Vector2 p) { if(Pressed) SetFromCursor(p); }
 
-        protected override void OnDraw(MyScreenSpaceLayer layer)
+        protected override void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha)
         {
             float s = UiTheme.Scale;
             bool lit = Active && (Hovered || Pressed);
 
             var box = new Rectangle(Rect.X, Rect.Y, Rect.Width - (ShowValue ? (int)Math.Round(ValueWidth * s) : 0), Rect.Height);
-            UiDraw.CutBox(box, 0, UiCorners.None, Active ? UiTheme.ButtonFill : UiTheme.ButtonDisabledFill,
-                lit ? UiTheme.ButtonHoverBorder : UiTheme.ButtonBorder, UiTheme.BorderPx, layer);
+
+            Color fillColor = Active ? UiTheme.ButtonFill : UiTheme.ButtonDisabledFill;
+            Color borderColor = lit ? UiTheme.ButtonHoverBorder : UiTheme.ButtonBorder;
+            UiTheme.TA(transitionAlpha, ref fillColor, ref borderColor);
+            UiDraw.CutBox(box, 0, UiCorners.None, fillColor, borderColor, UiTheme.BorderPx, layer);
 
             int inset = (int)Math.Round(trackInset * s);
             int thumbW = Math.Max(2, (int)Math.Round(thumbWidth * s));
@@ -409,24 +458,26 @@ namespace Digi.ScreenSpaceUI
             int pad = (int)Math.Round(8f * s);
 
             UiDraw.Fill(new Rectangle(trackX, box.Y + (box.Height - trackH) / 2, trackW, trackH),
-                lit ? UiTheme.SliderLit : UiTheme.SliderTrack, layer);
+                UiTheme.TA(lit ? UiTheme.SliderLit : UiTheme.SliderTrack, transitionAlpha), layer);
             UiDraw.Fill(new Rectangle(thumbX, box.Y + pad, thumbW, box.Height - 2 * pad),
-                lit ? UiTheme.SliderLit : UiTheme.SliderThumb, layer);
+                UiTheme.TA(lit ? UiTheme.SliderLit : UiTheme.SliderThumb, transitionAlpha), layer);
 
-            if(ShowValue) ValueLabel.Draw(layer, Abs);
+            if(ShowValue) ValueLabel.Draw(layer, PositionAbs, transitionAlpha);
         }
     }
 
-    public class UiProgressBar : UiElementBase
+    public class UiProgressBar : UiElementBase, IUiEditor_Corners, IUiEditor_TextInput
     {
         public readonly UiLabel Label = new UiLabel();
+        UiLabel IUiEditor_TextInput.Label => Label;
         /// <summary>0..1</summary>
         public float Value;
         public Color FillColor = UiTheme.Accent;
+        public UiCorners Corners { get; set; } = UiCorners.None;
 
         public UiProgressBar()
         {
-            Size.Y = UiTheme.ProgressHeight;
+            Size = new Vector2(UiTheme.DefaultWidth, UiTheme.ProgressHeight);
             BlocksMouse = false;
             Label.Align = TextAlignment.CENTER;
             Label.AutoSize = false;
@@ -440,9 +491,12 @@ namespace Digi.ScreenSpaceUI
             Label.Update();
         }
 
-        protected override void OnDraw(MyScreenSpaceLayer layer)
+        protected override void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha)
         {
-            UiDraw.CutBox(Rect, UiTheme.CutPx, UiTheme.ButtonCorners, UiTheme.ScrollTrack, UiTheme.ButtonBorder, UiTheme.BorderPx, layer);
+            Color fillColor = UiTheme.ScrollTrack;
+            Color borderColor = UiTheme.ButtonBorder;
+            UiTheme.TA(transitionAlpha, ref fillColor, ref borderColor);
+            UiDraw.CutBox(Rect, UiTheme.CutPx, Corners, fillColor, borderColor, UiTheme.BorderPx, layer);
 
             float v = MathHelper.Saturate(Value); // cap between 0 and 1
             int inset = UiTheme.BorderPx + (int)Math.Round(2f * UiTheme.Scale);
@@ -450,7 +504,7 @@ namespace Digi.ScreenSpaceUI
             if(w > 0)
                 UiDraw.Fill(new Rectangle(Rect.X + inset, Rect.Y + inset, w, Rect.Height - 2 * inset), FillColor, layer);
 
-            Label.Draw(layer, Abs);
+            Label.Draw(layer, PositionAbs, transitionAlpha);
         }
     }
 
@@ -461,7 +515,7 @@ namespace Digi.ScreenSpaceUI
     public class UiScrollbar : UiElementBase
     {
         const float minThumb = 24f;
-        const float thumbInset = 2f;
+        const float thumbInset = 8f;
 
         public float ViewSize;
         public float ContentSize;
@@ -501,7 +555,7 @@ namespace Digi.ScreenSpaceUI
         {
             float top, length;
             GetThumb(out top, out length);
-            float local = (p.Y - Abs.Y) / UiTheme.Scale;
+            float local = (p.Y - PositionAbs.Y) / UiTheme.Scale;
             if(local >= top && local < top + length)
             {
                 dragging = true;
@@ -521,21 +575,27 @@ namespace Digi.ScreenSpaceUI
             GetThumb(out top, out length);
             float free = Size.Y - length;
             float max = ContentSize - ViewSize;
-            if(free > 0f && max > 0f) Offset = ((p.Y - Abs.Y) / UiTheme.Scale - grab) / free * max;
+            if(free > 0f && max > 0f)
+                Offset = ((p.Y - PositionAbs.Y) / UiTheme.Scale - grab) / free * max;
         }
 
         public override void OnMouseUp(Vector2 p, bool inside) { dragging = false; }
 
-        protected override void OnDraw(MyScreenSpaceLayer layer)
+        protected override void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha)
         {
+            var bgColor = UiTheme.ScrollTrack;
+            var color = (dragging || Hovered) ? UiTheme.ScrollThumbHover : UiTheme.ScrollThumb;
+            UiTheme.TA(transitionAlpha, ref bgColor, ref color);
+
             float s = UiTheme.Scale;
-            UiDraw.Fill(Rect, UiTheme.ScrollTrack, layer);
+            UiDraw.Fill(Rect, bgColor, layer);
 
             float top, length;
             GetThumb(out top, out length);
             int inset = (int)Math.Round(thumbInset * s);
+
             UiDraw.Fill(new Rectangle(Rect.X + inset, Rect.Y + (int)Math.Round(top * s), Math.Max(0, Rect.Width - 2 * inset),
-                (int)Math.Round(length * s)), (dragging || Hovered) ? UiTheme.ScrollThumbHover : UiTheme.ScrollThumb, layer);
+                (int)Math.Round(length * s)), color, layer);
         }
     }
 
@@ -558,10 +618,14 @@ namespace Digi.ScreenSpaceUI
             Content.FitHeight = true;
             Content.Padding = 6f;
             Bar.Visible = false;
+            base.Add(Content);
+            base.Add(Bar);
         }
 
-        [Obsolete("WARNING: use Content instead!")]
-        public void Add(UiElementBase e) => base.Add(e);
+        public override void Add(UiElementBase child)
+        {
+            Content.Add(child);
+        }
 
         public override void Update()
         {
@@ -584,22 +648,22 @@ namespace Digi.ScreenSpaceUI
             Content.Position = new Vector2(1f, 1f - Bar.Offset);
         }
 
-        public override void Draw(MyScreenSpaceLayer layer, Vector2 origin)
+        public override void Draw(MyScreenSpaceLayer layer, Vector2 origin, float transitionAlpha)
         {
             if(!Visible)
                 return;
 
             Place(origin);
-            OnDraw(layer);
+            OnDraw(layer, transitionAlpha);
 
             int b = UiTheme.BorderPx;
             var clip = new Rectangle(Rect.X + b, Rect.Y + b, Math.Max(0, Rect.Width - 2 * b), Math.Max(0, Rect.Height - 2 * b));
             using(MyScreenSpace.UsingScissorRectanglePixels(clip, layer))
             {
-                Content.Draw(layer, Abs);
+                Content.Draw(layer, PositionAbs, transitionAlpha);
             }
 
-            Bar.Draw(layer, Abs);
+            Bar.Draw(layer, PositionAbs, transitionAlpha);
         }
 
         public override bool OnMouseWheel(int delta)
@@ -612,41 +676,38 @@ namespace Digi.ScreenSpaceUI
         }
     }
 
-    public class UiInputTextBox : UiElementBase
+    public class UiInputTextBox : UiElementBase, IUiEditor_Corners, IUiEditor_TextInput
     {
         public readonly UiLabel Text = new UiLabel();
+        public UiCorners Corners { get; set; } = UiCorners.None;
+        public bool Multiline = false;
 
-        public bool AllowMultiline = false;
+        UiLabel IUiEditor_TextInput.Label => Text;
 
-        readonly StringBuilder Input;
+        public readonly StringBuilder Input;
         readonly int MaxLength;
 
-        int BackspaceCooldown = 0;
         int Blinker = 0;
 
         public UiInputTextBox(string initialValue = null, int inputMaxLength = 128)
         {
-            Size.Y = UiTheme.ButtonHeight;
+            Size = new Vector2(UiTheme.DefaultWidth, UiTheme.ButtonHeight);
 
-            if(!string.IsNullOrEmpty(initialValue))
-                Input.AppendEscapedRich(initialValue);
+            MaxLength = inputMaxLength;
+            Input = new StringBuilder(inputMaxLength);
+            Input.AppendEscapedRich(initialValue);
 
             Text.Align = TextAlignment.LEFT;
             Text.AutoSize = false;
             Text.VerticalCenter = true;
-
-            MaxLength = inputMaxLength;
-            Input = new StringBuilder(inputMaxLength);
         }
 
         public override void Update()
         {
-            if(BackspaceCooldown > 0)
-                BackspaceCooldown--;
-
             if(Active && Selected)
             {
-                foreach(char c in MyAPIGateway.Input.TextInput)
+                var textInput = MyAPIGateway.Input.TextInput;
+                foreach(char c in textInput)
                 {
                     // got hints from MyGuiControlMultilineEditableText
                     if(char.IsControl(c))
@@ -674,14 +735,10 @@ namespace Digi.ScreenSpaceUI
                                 }
                                 break;
                             case '\r':
-                                if(AllowMultiline)
+                                if(Multiline)
                                 {
                                     if(Input.Length + 1 < MaxLength)
                                         Input.Append('\n');
-                                }
-                                else
-                                {
-                                    // shift+enter to submit for multiline?
                                 }
                                 break;
                             case '\t':
@@ -695,19 +752,30 @@ namespace Digi.ScreenSpaceUI
                     if(Input.Length + 1 < MaxLength)
                         Input.Append(c);
                 }
+
+                if(++Blinker > 40)
+                    Blinker = 0;
+
+                if(textInput.Count > 0 || Blinker > 20)
+                {
+                    string blinkerStr = (Blinker > 20 ? "<c:gray>_" : "<c:transparent>_");
+                    Text.Rich.SetText(RichText.Escape(Input.ToString()) + blinkerStr);
+                }
+            }
+            else // inactive or unselected
+            {
+                if(Text.Rich.Text.EndsWith(">_"))
+                {
+                    Text.Rich.SetText(RichText.Escape(Input.ToString()));
+                }
             }
 
-            if(++Blinker > 40)
-                Blinker = 0;
-
-            string blinkerStr = (Active && Selected && Blinker > 20 ? "<c:gray>_" : "<c:0,0,0,0>_");
-            Text.Rich.SetText(RichText.Escape(Input.ToString()) + blinkerStr);
             Text.Active = Active;
             Text.Size = Size;
             Text.Update();
         }
 
-        protected override void OnDraw(MyScreenSpaceLayer layer)
+        protected override void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha)
         {
             Color fill = UiTheme.ButtonFill;
             Color border = UiTheme.ButtonBorder;
@@ -727,20 +795,14 @@ namespace Digi.ScreenSpaceUI
             else
                 fill = UiTheme.ButtonDisabledFill;
 
-            UiDraw.CutBox(Rect, UiTheme.CutPx, UiTheme.ButtonCorners, fill, border, UiTheme.BorderPx, layer);
+            UiTheme.TA(transitionAlpha, ref fill, ref border);
+            UiDraw.CutBox(Rect, UiTheme.CutPx, Corners, fill, border, UiTheme.BorderPx, layer);
 
             int b = UiTheme.BorderPx;
             var clip = new Rectangle(Rect.X + b, Rect.Y + b, Math.Max(0, Rect.Width - 2 * b), Math.Max(0, Rect.Height - 2 * b));
             using(MyScreenSpace.UsingScissorRectanglePixels(clip, layer))
             {
-                Text.Draw(layer, Abs);
-            }
-        }
-
-        public override void OnMouseUp(Vector2 p, bool inside)
-        {
-            if(inside && Active)
-            {
+                Text.Draw(layer, PositionAbs, transitionAlpha);
             }
         }
     }

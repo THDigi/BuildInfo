@@ -1,70 +1,196 @@
 using System;
-using System.Text;
-using Digi.BuildInfo.Features;
 using Sandbox.ModAPI;
+using VRage;
+using VRage.Input;
+using VRage.Utils;
 using VRageMath;
 
 namespace Digi.ScreenSpaceUI
 {
-    public class UiScreenBase : MyModScreen
+    /// <summary>A screen with an <see cref="UiRoot"/>. Starts off not opened.</summary>
+    public abstract class UiScreenBase
     {
+        public class GameScreen : MyModScreen
+        {
+            readonly UiScreenBase UiScreen;
+
+            internal GameScreen(UiScreenBase uiScreen, bool isTopMost)
+             : base(null, null, new Vector2(1f, 0.5f), null, null, isTopMost)
+            {
+                UiScreen = uiScreen;
+
+                SkipTransition = false;
+                CloseButtonEnabled = false; // important because pressing enter would trigger this
+                CloseOnEscape = true;
+            }
+
+            protected override void OnOpened()
+            {
+                try
+                {
+                    UiScreen.OnOpened();
+                }
+                catch(Exception e)
+                {
+                    UiCore.Error(e.ToString());
+                }
+            }
+
+            protected override bool OnCancelling()
+            {
+                return UiScreen.OnClosed();
+            }
+
+            protected override void OnClosed(bool isUnloading)
+            {
+                try
+                {
+                    if(!isUnloading)
+                        UiScreen.OnClosed();
+                }
+                catch(Exception e)
+                {
+                    UiCore.Error(e.ToString());
+                }
+            }
+
+            protected override void OnHandleInput()
+            {
+                try
+                {
+                    UiScreen.HandleInput();
+                }
+                catch(Exception e)
+                {
+                    UiCore.Error(e.ToString());
+                }
+            }
+
+            protected override void OnUpdate(bool hasFocus)
+            {
+                try
+                {
+                    UiScreen.Root.Update();
+                }
+                catch(Exception e)
+                {
+                    UiCore.Error(e.ToString());
+                }
+            }
+
+            protected override void OnDraw(float transitionAlpha)
+            {
+                try
+                {
+                    UiScreen.Root.Draw(transitionAlpha);
+                }
+                catch(Exception e)
+                {
+                    UiCore.Error(e.ToString());
+                }
+            }
+
+            protected override void OnLayoutChanged()
+            {
+                try
+                {
+                    UiScreen.OnLayoutChanged();
+                }
+                catch(Exception e)
+                {
+                    UiCore.Error(e.ToString());
+                }
+            }
+        }
+
+        public readonly GameScreen Screen;
         public readonly UiRoot Root;
 
         public UiScreenBase(bool isTopMost)
-             : base(null, null, new Vector2(1f, 0.5f), Vector4.One, @"Square", isTopMost)
         {
-            Root = new UiRoot(this);
+            Screen = new GameScreen(this, isTopMost);
+            Root = new UiRoot(Screen);
             Root.Layer = MyScreenSpaceLayer.AboveEverything;
             Root.Visible = false;
         }
 
-        protected override void OnOpened()
+        public void Open()
         {
-            base.OnOpened();
             Root.Visible = true;
+            Root.Update();
+            Screen.Open();
         }
 
-        protected void AddElement(UiElementBase e) => Root.Add(e);
+        public void Close()
+        {
+            Screen.Close();
+        }
+
+        protected abstract void OnOpened();
+        /// <summary>Called when asking to close, return whether it should be allowed to close.</summary>
+        protected abstract bool OnClosed();
+
+        protected virtual void HandleInput() { }
+
+        protected virtual void OnLayoutChanged() { }
     }
 
-    public class UiPopupScreen : UiScreenBase
+    /// <summary>A runtime-customizable popup screen. Call <see cref="AddElement(UiElementBase)"/> after instancing then <see cref="Open"/></summary>
+    public class UiGenericPopupScreen : UiScreenBase
     {
-        /// <summary></summary>
-        /// <param name="input">data being given, check if it's good</param>
-        /// <param name="error">output null if all is ok</param>
-        public delegate void SubmitDel(string input, out string error);
+        //public delegate void Del(UiPanel panel, ref Func<bool> submit, ref Func<bool> cancel);
 
-        readonly UiPanel Panel;
-        readonly UiInputTextBox InputTextBox;
+        public readonly UiPanel Panel;
 
-        readonly StringBuilder InputText;
-        readonly int InputMaxLength;
+        /// <summary>Return true if it should close the window</summary>
+        public event Func<bool> OnSubmit;
 
-        SubmitDel OnSubmit;
-        Action OnCancel;
-        string Error = null;
+        /// <summary>Return true if it should close the window</summary>
+        public event Func<bool> OnCancel;
 
-        public UiPopupScreen(string title, string initialValue = null, SubmitDel onSubmit = null, Action onCancel = null, Vector2? size = null, int inputMaxLength = 128, bool pauseGameInSP = false)
+        public event Action OnUpdate;
+
+        UiButton ButtonOk;
+        UiButton ButtonCancel;
+        UiLabel GamepadInfo;
+        bool FinishedUI = false;
+        bool? UsingGamepad = null;
+
+        public UiGenericPopupScreen(string title, Vector2? size = null)
              : base(true)
         {
-            this.PausesGameInSinglePlayer = pauseGameInSP;
-            SkipTransition = true;
-            CloseOnEscape = true;
-            CloseButtonEnabled = false; // important because pressing enter would trigger this
-
-            Panel = new UiPanel()
+            Panel = new UiPanel(title)
             {
-                Size = new Vector2(420f, 0f),
+                Size = size ?? new Vector2(420f, 0f),
                 FitHeight = true,
                 Padding = 16f,
                 Spacing = 10f,
             };
-            Panel.TitleLabel.Rich.SetText(title);
-            AddElement(Panel);
 
-            InputTextBox = new UiInputTextBox(inputMaxLength: inputMaxLength);
-            Root.Select(InputTextBox);
-            Panel.Add(InputTextBox);
+            Root.Add(Panel);
+        }
+
+        /// <summary></summary>
+        /// <param name="e">The element to add to the panel</param>
+        /// <param name="select">Only works for the first thing setting this true, so choose wisely.</param>
+        public void AddElement(UiElementBase e, bool select = false)
+        {
+            Panel.Add(e);
+            if(select)
+            {
+                if(Root.SelectedElement == null)
+                    Root.Select(e);
+                else
+                    UiCore.Error($"{GetType().Name}.{nameof(AddElement)}() :: already have a selection: {Root.SelectedElement}");
+            }
+        }
+
+        protected override void OnOpened()
+        {
+            if(FinishedUI)
+                return;
+
+            FinishedUI = true;
 
             var buttonPanel = new UiContainer
             {
@@ -73,83 +199,73 @@ namespace Digi.ScreenSpaceUI
             };
             Panel.Add(buttonPanel);
 
-            var ok = new UiButton("Ok (enter)", b => PressedSubmit())
+            ButtonOk = new UiButton(MyTexts.GetString("Ok"), null, b => PressedSubmit())
             {
                 FillParentLayout = true,
             };
-            buttonPanel.Add(ok);
+            buttonPanel.Add(ButtonOk);
 
-            var cancel = new UiButton("Cancel (esc)", b => PressedCancel())
+            ButtonCancel = new UiButton(MyTexts.GetString("Cancel"), null, b => PressedCancel())
             {
                 FillParentLayout = true,
             };
-            buttonPanel.Add(cancel);
+            buttonPanel.Add(ButtonCancel);
 
-            InputMaxLength = inputMaxLength;
-            InputText = new StringBuilder(InputMaxLength);
-            InputText.Append(initialValue);
-            OnSubmit = onSubmit;
-            OnCancel = onCancel;
-
-            this.Open();
-        }
-
-        protected override bool OnCancelling()
-        {
-            OnCancel?.Invoke();
-            return base.OnCancelling();
-        }
-
-        protected override void OnClosed(bool isUnloading)
-        {
-            Dispose();
-            base.OnClosed(isUnloading);
-        }
-
-        bool PressedSubmit()
-        {
-            if(OnSubmit == null)
-                return true;
-
-            OnSubmit.Invoke(InputText.ToString(), out Error);
-
-            if(Error == null)
+            GamepadInfo = new UiLabel(MyTexts.GetString("DialogAmount_Help_Screen"))
             {
-                Close();
-                return true;
+                AutoSize = true,
+            };
+            buttonPanel.Add(GamepadInfo);
+
+            CheckGamepad();
+            OnLayoutChanged();
+        }
+
+        protected override bool OnClosed()
+        {
+            return OnCancel?.Invoke() ?? true;
+        }
+
+        void CheckGamepad()
+        {
+            var gamepad = MyAPIGateway.Input.IsJoystickLastUsed;
+            if(UsingGamepad != gamepad)
+            {
+                UsingGamepad = gamepad;
+
+                GamepadInfo.Visible = gamepad;
+                ButtonOk.Visible = !gamepad;
+                ButtonCancel.Visible = !gamepad;
             }
-            else
-                return false;
+        }
+
+        protected override void OnLayoutChanged()
+        {
+            Panel.Position = (UiTheme.SafeArea / 2f) - (Panel.Size / 2f);
+        }
+
+        protected override void HandleInput()
+        {
+            OnUpdate?.Invoke();
+
+            CheckGamepad();
+
+            if(MyAPIGateway.Input.IsControl(MyStringId.GetOrCompute("GUI"), MyStringId.GetOrCompute("ACCEPT"), MyControlStateType.NEW_PRESSED))
+            {
+                PressedSubmit();
+            }
+        }
+
+        void PressedSubmit()
+        {
+            if(OnSubmit?.Invoke() ?? true)
+                Close();
         }
 
         void PressedCancel()
         {
-            OnCancel?.Invoke();
-            Close();
-        }
-
-        void Dispose()
-        {
-            OnSubmit = null;
-            OnCancel = null;
-        }
-
-        protected override void OnDraw(float transitionAlpha)
-        {
-            try
-            {
-                base.OnDraw(transitionAlpha);
-
-                Root.Update();
-
-                Panel.Position = (UiTheme.SafeArea / 2f) - (Panel.Size / 2f);
-
-                Root.Draw();
-            }
-            catch(Exception e)
-            {
-                UiCore.Error(e.ToString());
-            }
+            if(OnCancel?.Invoke() ?? true)
+                Close();
         }
     }
 }

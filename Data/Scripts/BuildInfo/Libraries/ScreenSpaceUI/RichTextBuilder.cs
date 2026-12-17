@@ -15,7 +15,7 @@ namespace Digi.ScreenSpaceUI
         int DefinedCapacity;
 
         public readonly ListReader<string> FinishErrors;
-        readonly List<string> errors = new List<string>(0);
+        readonly List<string> Errors = new List<string>(0);
 
         /// <summary>
         /// </summary>
@@ -26,7 +26,7 @@ namespace Digi.ScreenSpaceUI
             DefinedCapacity = capacity;
             RichText = richText;
             TmpSB = new StringBuilder(capacity);
-            FinishErrors = errors;
+            FinishErrors = Errors;
         }
 
         public RichTextBuilder Start()
@@ -188,18 +188,18 @@ namespace Digi.ScreenSpaceUI
         {
             if(RichText == null) throw new Exception("No RichText given to feed to!");
 
-            errors.Clear();
-            RichText.SetText(ToString(), errors);
-            return errors.Count == 0;
+            Errors.Clear();
+            RichText.SetText(ToString(), Errors);
+            return Errors.Count == 0;
         }
 
         public bool Finish(RichText richText)
         {
             TrimEndWhitespace();
 
-            errors.Clear();
-            richText.SetText(ToString(), errors);
-            return errors.Count == 0;
+            Errors.Clear();
+            richText.SetText(ToString(), Errors);
+            return Errors.Count == 0;
         }
 
         public override string ToString()
@@ -208,12 +208,12 @@ namespace Digi.ScreenSpaceUI
 
             if(TmpSB.Capacity > DefinedCapacity)
             {
+                if(UiCore.IsDevMode)
+                    UiCore.Error($"{GetType().Name}: capacity was exceeded! defined={DefinedCapacity} vs {TmpSB.Capacity}");
+
                 DefinedCapacity = MathHelper.GetNearestBiggerPowerOfTwo(TmpSB.Capacity);
                 TmpSB = new StringBuilder(DefinedCapacity);
                 TmpSB.Append(text);
-
-                if(UiCore.IsDevMode)
-                    UiCore.Error($"{GetType().Name}: capacity was exceeded! defined={DefinedCapacity} vs {TmpSB.Capacity}");
             }
 
             return text;

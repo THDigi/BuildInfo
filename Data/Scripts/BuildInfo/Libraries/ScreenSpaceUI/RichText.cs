@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
-using EmptyKeys.UserInterface.Generated;
 using Sandbox.ModAPI;
+using VRage.Game;
 using VRage.Game.GUI.TextPanel;
 using VRage.Game.ModAPI.Ingame.Utilities;
 using VRage.Utils;
@@ -97,44 +97,55 @@ namespace Digi.ScreenSpaceUI
             NewLine,
         }
 
+        [Flags]
+        enum StyleFlags : byte
+        {
+            None = 0,
+            HasColor = (1 << 0),
+            HasSprite = (1 << 1),
+            Underline = (1 << 2),
+            NewLine = (1 << 3),
+        }
+
         // Big (~110 bytes): only ever lives in the runs array and is read field by field, never copied around.
         struct RichRun
         {
             public readonly StringSegment TextSegment;
-            public readonly string Font;
+            public readonly MyStringId Font;
             public readonly float Scale;
             public readonly Color Color;
-            public readonly bool Underline;
-            public readonly string Link;
-            public readonly bool IsNewLine;
+            public readonly MyStringId Link;
+            public readonly StyleFlags Flags;
             public readonly MyStringId Sprite;
             public readonly float SpriteWidth;
             public readonly float SpriteHeight;
 
-            public static readonly Color NoColor = new Color(0, 0, 0, 0);
-            public static readonly MyStringId NoSprite = MyStringId.NullOrEmpty;
-
-            public RichRun(ref Style style, StringSegment textSegment = default(StringSegment), bool isNewLine = false, MyStringId? sprite = null, float spriteWidth = 0f, float spriteHeight = 0f)
+            public RichRun(ref Style style, StringSegment textSegment = default(StringSegment), bool isNewLine = false, MyStringId sprite = default(MyStringId), float spriteWidth = 0f, float spriteHeight = 0f)
             {
                 Font = style.Font;
                 Scale = style.Scale;
                 Color = style.Color;
-                Underline = style.Underline;
                 Link = style.Link;
+                Flags = style.Flags;
+
+                if(isNewLine)
+                    Flags |= StyleFlags.NewLine;
 
                 TextSegment = textSegment;
-                IsNewLine = isNewLine;
-                Sprite = sprite ?? NoSprite;
+
+                Sprite = sprite;
+                if(sprite != MyStringId.NullOrEmpty)
+                    Flags |= StyleFlags.HasSprite;
+
                 SpriteWidth = spriteWidth;
                 SpriteHeight = spriteHeight;
             }
         }
 
-        // One word / whitespace block / sprite / line break. Created once per parse (Tokenize), only the
-        // X/Y/W/H are rewritten by Layout. Word is a field (not readonly) so its string cache sticks.
+        /// <summary>One word / whitespace block / sprite / line break. Created once per parse (<see cref="Tokenize"/>), only the X/Y/W/H are rewritten by Layout. Word is a field (not readonly) so its string cache sticks.</summary>
         struct Item
         {
-            public int Run;
+            public int RunIndex;
             public ItemKind Kind;
             public StringSegment Word;
             public float X, Y, W, H; // X relative to the line start, Y relative to the line top
@@ -151,11 +162,11 @@ namespace Digi.ScreenSpaceUI
 
         struct Style
         {
-            public string Font;
+            public MyStringId Font;
             public float Scale;
             public Color Color;
-            public bool Underline;
-            public string Link;
+            public StyleFlags Flags;
+            public MyStringId Link;
         }
 
         struct OpenTag
@@ -166,13 +177,22 @@ namespace Digi.ScreenSpaceUI
 
         struct FontData
         {
-            public float LineHeight;
-            public float SpaceWidth;
+            public readonly float LineHeight;
+            public readonly float SpaceWidth;
+            public readonly string Font;
 
-            public FontData(string font)
+            public FontData(MyStringId fontId)
             {
-                LineHeight = Measure(font, "Ay", 1f).Y;
-                SpaceWidth = Measure(font, "a a", 1f).X - Measure(font, "aa", 1f).X;
+                Font = fontId.String;
+
+                if(!MyScreenSpaceText.IsFontAvailable(Font))
+                {
+                    UiCore.Error($"Unknown font: {Font}");
+                    Font = MyFontEnum.White;
+                }
+
+                LineHeight = Measure(Font, "Ay", 1f).Y;
+                SpaceWidth = Measure(Font, "a a", 1f).X - Measure(Font, "aa", 1f).X;
             }
         }
 
@@ -186,55 +206,63 @@ namespace Digi.ScreenSpaceUI
 
         public static readonly RichText Empty = new RichText();
 
-        // arrays instead of lists: List<T>[i] copies the struct, an array element is accessed in place
-        RichRun[] runs = new RichRun[4];
-        int runCount;
-        Item[] items = new Item[4];
-        int itemCount;
-        Line[] lines = new Line[2];
-        int lineCount;
-
-        bool tokenized;
-
+        #region Customizables
         /// <summary>
         /// Current text. Never null.
         /// Use <see cref="SetText(string, List{string})"/> to parse new markup.
         /// </summary>
         public string Text { get; private set; } = string.Empty;
 
-        public bool HasLinks { get; private set; }
-
+        /// <summary>Color of unaltered text. Do not include transition alpha.</summary>
+        public Color DefaultColor { get; set; } = UiTheme.Text;
         public string DefaultFont { get; set; } = UiTheme.Font;
         public float DefaultScale { get; set; } = UiTheme.TextScale;
+
         public Color LinkColor { get; set; } = UiTheme.LinkText;
         public Color LinkHoverColor { get; set; } = UiTheme.LinkHover;
+
         /// <summary>Extra space between lines, in layout units.</summary>
         public float ExtraLineSpacing { get; set; }
+        #endregion
+
+        public bool HasLinks { get; private set; }
+
+        // arrays instead of lists: List<T>[i] copies the struct, an array element is accessed in place
+        RichRun[] Runs = new RichRun[4];
+        int RunCount;
+        Item[] Items = new Item[4];
+        int ItemCount;
+        Line[] Lines = new Line[2];
+        int LineCount;
+
+        bool Tokenized;
+        bool HasSplits; // Items currently contains word fragments
+
+        bool LaidOut;
+        string LayoutFont;
+        float LayoutScale = float.NaN;
+        float LayoutWidth = float.NaN;
+        float LayoutUiScale = -1f;
+        bool LayoutSplitWords;
         /// <summary>Size of the last layout, in layout units (see UiTheme.Scale).</summary>
         public Vector2 LayoutSize { get; private set; }
 
-        bool laidOut;
-        string layoutFont;
-        float layoutScale = float.NaN;
-        float layoutWidth = float.NaN;
-        float layoutUiScale = -1f;
-
         void ResetState()
         {
-            runCount = 0;
-            Array.Clear(runs, 0, runs.Length);
+            RunCount = 0;
+            Array.Clear(Runs, 0, Runs.Length);
 
-            lineCount = 0;
+            LineCount = 0;
             //Array.Clear(lines, 0, lines.Length); // only integers, no need
 
             ResetTokenize();
 
             LayoutSize = Vector2.Zero;
-            laidOut = false;
-            layoutFont = null;
-            layoutScale = float.NaN;
-            layoutWidth = float.NaN;
-            layoutUiScale = -1f;
+            LaidOut = false;
+            LayoutFont = null;
+            LayoutScale = float.NaN;
+            LayoutWidth = float.NaN;
+            LayoutUiScale = -1f;
 
             HasLinks = false;
         }
@@ -245,8 +273,8 @@ namespace Digi.ScreenSpaceUI
             public readonly int[] ColorParts = new int[4];
             public readonly Dictionary<StringSegment, TagKind> TagKinds = new Dictionary<StringSegment, TagKind>(StringSegmentIgnoreCaseComparer.DEFAULT);
             public readonly Dictionary<StringSegment, Color> NamedColors = new Dictionary<StringSegment, Color>(StringSegmentIgnoreCaseComparer.DEFAULT);
-            public readonly Dictionary<StringSegment, string> FontNames = new Dictionary<StringSegment, string>(StringSegmentComparer.DEFAULT);
-            public readonly Dictionary<string, FontData> FontCaches = new Dictionary<string, FontData>();
+            public readonly Dictionary<StringSegment, MyStringId> FontNames = new Dictionary<StringSegment, MyStringId>(StringSegmentComparer.DEFAULT);
+            public readonly Dictionary<MyStringId, FontData> FontCaches = new Dictionary<MyStringId, FontData>(MyStringId.Comparer);
 
             public SharedData()
             {
@@ -303,8 +331,9 @@ namespace Digi.ScreenSpaceUI
         /// </summary>
         public bool SetText(string markup, List<string> errors = null)
         {
-            if(UiCore.IsDevMode)
-                errors = errors ?? new List<string>();
+            bool inputErrors = errors != null;
+            if(!inputErrors && UiCore.IsDevMode)
+                errors = new List<string>();
 
             try
             {
@@ -395,7 +424,7 @@ namespace Digi.ScreenSpaceUI
             }
             finally
             {
-                if(UiCore.IsDevMode && errors.Count > 0)
+                if(!inputErrors && errors.Count > 0)
                 {
                     UiCore.Error($"RichText parse errors:\n - {string.Join("\n - ", errors)}");
                 }
@@ -409,12 +438,12 @@ namespace Digi.ScreenSpaceUI
             errors.Add($"Line {line}, col {column}: {message}{(detail.Length > 0 ? $": '{detail}'" : string.Empty)}");
         }
 
-        void AddRun(ref Style style, StringSegment text = default(StringSegment), bool isNewLine = false, MyStringId? sprite = null, float spriteWidth = 0f, float spriteHeight = 0f)
+        void AddRun(ref Style style, StringSegment text = default(StringSegment), bool isNewLine = false, MyStringId sprite = default(MyStringId), float spriteWidth = 0f, float spriteHeight = 0f)
         {
-            if(runCount >= runs.Length)
-                Array.Resize(ref runs, runs.Length * 2);
+            if(RunCount >= Runs.Length)
+                Array.Resize(ref Runs, Runs.Length * 2);
 
-            runs[runCount++] = new RichRun(ref style, text, isNewLine, sprite, spriteWidth, spriteHeight);
+            Runs[RunCount++] = new RichRun(ref style, text, isNewLine, sprite, spriteWidth, spriteHeight);
         }
 
         /// <summary>Turns the pending visible text into a run (a view of the markup, no copy).</summary>
@@ -474,8 +503,11 @@ namespace Digi.ScreenSpaceUI
             {
                 bool closeAll = name.Length > 1 && name[1] == '*';
 
-                if(errors != null && !closeAll && (name.Length > 1 || arg.Length > 0))
-                    MarkupError(errors, markup, tagIndex, "closing tag has unexpected stuff inside it");
+                if(!closeAll && name.Length > 1)
+                {
+                    if(errors != null) MarkupError(errors, markup, tagIndex, "closing tag has unexpected text inside it");
+                    return false;
+                }
 
                 if(OpenTags.Count > 0)
                 {
@@ -488,11 +520,18 @@ namespace Digi.ScreenSpaceUI
                     }
                     else
                         style = OpenTags.Pop().Previous;
-                }
-                //else
-                //    if(errors != null) ParseError(errors, markup, tagIndex, "closing tag has nothing to close");
 
-                return true;
+                    return true;
+                }
+                else
+                {
+                    //if(errors != null) MarkupError(errors, markup, tagIndex, "closing tag has nothing to close");
+                    //return false;
+
+                    // skip rendering this and continue
+                    Flush(markup, pendingStart, tagIndex - pendingStart, ref style);
+                    return true;
+                }
             }
 
             TagKind kind;
@@ -502,7 +541,7 @@ namespace Digi.ScreenSpaceUI
                 return false;
             }
 
-            Style next = style;
+            Style next = style; // copy
 
             switch(kind)
             {
@@ -516,6 +555,7 @@ namespace Digi.ScreenSpaceUI
                     }
 
                     next.Color = color;
+                    next.Flags |= StyleFlags.HasColor;
                     break;
                 }
 
@@ -527,11 +567,12 @@ namespace Digi.ScreenSpaceUI
                         return false;
                     }
 
-                    string font;
+                    MyStringId font;
                     if(!Shared.FontNames.TryGetValue(arg, out font))
                     {
-                        font = arg.ToString();
-                        Shared.FontNames[new StringSegment(font)] = font; // key must not point into the markup string or it would keep it in memory
+                        string fontStr = arg.ToString();
+                        font = MyStringId.GetOrCompute(fontStr);
+                        Shared.FontNames[new StringSegment(fontStr)] = font; // key must not point into the markup string or it would keep it in memory
                     }
                     next.Font = font;
                     break;
@@ -552,7 +593,7 @@ namespace Digi.ScreenSpaceUI
 
                 case TagKind.Underline:
                 {
-                    next.Underline = true;
+                    next.Flags |= StyleFlags.Underline;
                     break;
                 }
 
@@ -564,7 +605,7 @@ namespace Digi.ScreenSpaceUI
                         return false;
                     }
 
-                    next.Link = arg.ToString(); // the one unavoidable string: it is handed to the click event
+                    next.Link = MyStringId.GetOrCompute(arg.ToString()); // the one unavoidable string: it is handed to the click event
                     HasLinks = true;
                     break;
                 }
@@ -725,7 +766,7 @@ namespace Digi.ScreenSpaceUI
             return true;
         }
 
-        static readonly StringBuilder TmpSB = new StringBuilder();
+        static readonly StringBuilder TmpSB = new StringBuilder(256);
 
         /// <summary>
         /// It's <see cref="MyScreenSpaceText.MeasurePixels"/> but with string input.
@@ -737,48 +778,41 @@ namespace Digi.ScreenSpaceUI
             return MyScreenSpaceText.MeasurePixels(font, TmpSB, scale);
         }
 
-        /// <summary>
-        /// Same as <see cref="Measure(string, string, float)"/> but for a segment of a string, without allocating it.
-        /// Not thread safe.
-        /// </summary>
-        public static Vector2 Measure(string font, StringSegment text, float scale)
-        {
-            TmpSB.Clear().Append(text.Text, text.Start, text.Length);
-            return MyScreenSpaceText.MeasurePixels(font, TmpSB, scale);
-        }
-
         void ResetTokenize()
         {
-            tokenized = false;
-            itemCount = 0;
-            Array.Clear(items, 0, items.Length);
+            Tokenized = false;
+            HasSplits = false;
+            ItemCount = 0;
+            Array.Clear(Items, 0, Items.Length);
         }
 
         /// <summary>Splits every run into words / whitespace / sprites / line breaks, once per parse.</summary>
         void Tokenize()
         {
-            tokenized = true;
-            itemCount = 0;
+            Tokenized = true;
+            ItemCount = 0;
+            Array.Clear(Items, 0, Items.Length);
 
-            for(int r = 0; r < runCount; r++)
+            for(int r = 0; r < RunCount; r++)
             {
-                if(runs[r].IsNewLine || runs[r].Sprite != RichRun.NoSprite)
-                {
-                    if(itemCount >= items.Length)
-                        Array.Resize(ref items, items.Length * 2);
+                StyleFlags flags = Runs[r].Flags;
 
-                    items[itemCount++] = new Item()
+                bool isNewLine = (flags & StyleFlags.NewLine) != 0;
+                if(isNewLine || (flags & StyleFlags.HasSprite) != 0)
+                {
+                    if(ItemCount >= Items.Length) Array.Resize(ref Items, Items.Length * 2);
+                    Items[ItemCount++] = new Item()
                     {
-                        Run = r,
-                        Kind = runs[r].IsNewLine ? ItemKind.NewLine : ItemKind.Sprite,
+                        RunIndex = r,
+                        Kind = isNewLine ? ItemKind.NewLine : ItemKind.Sprite,
                         Word = default(StringSegment)
                     };
                     continue;
                 }
 
-                string text = runs[r].TextSegment.Text;
-                int i = runs[r].TextSegment.Start;
-                int end = i + runs[r].TextSegment.Length;
+                string text = Runs[r].TextSegment.Text;
+                int i = Runs[r].TextSegment.Start;
+                int end = i + Runs[r].TextSegment.Length;
 
                 while(i < end)
                 {
@@ -788,12 +822,10 @@ namespace Digi.ScreenSpaceUI
                     while(j < end && (text[j] == ' ' || text[j] == '\t') == space)
                         j++;
 
-                    if(itemCount >= items.Length)
-                        Array.Resize(ref items, items.Length * 2);
-
-                    items[itemCount++] = new Item()
+                    if(ItemCount >= Items.Length) Array.Resize(ref Items, Items.Length * 2);
+                    Items[ItemCount++] = new Item()
                     {
-                        Run = r,
+                        RunIndex = r,
                         Kind = space ? ItemKind.Space : ItemKind.Word,
                         Word = new StringSegment(text, i, j - i)
                     };
@@ -801,6 +833,8 @@ namespace Digi.ScreenSpaceUI
                     i = j;
                 }
             }
+
+            Log.ResetIndent();
         }
 
         // temporary data, gets overwritten when processing so it does not need resetting
@@ -811,28 +845,34 @@ namespace Digi.ScreenSpaceUI
         /// Lays the text out for a width in layout units (float.PositiveInfinity = no wrapping) and returns its
         /// size in layout units. Cheap when nothing changed; redoes itself if the font, scale, width or the
         /// UI scale (resolution / UI Scale setting) changed.
+        /// With <paramref name="allowSplitWords"/>, words wider than <paramref name="maxWidth"/> are broken across lines.
         /// </summary>
-        public Vector2 Layout(float maxWidth)
+        public Vector2 Layout(float maxWidth = float.PositiveInfinity, bool allowSplitWords = false)
         {
             float themeScale = UiTheme.Scale;
-            if(laidOut
-            && themeScale == layoutUiScale
-            && DefaultScale == layoutScale
-            && DefaultFont == layoutFont
-            && (maxWidth == layoutWidth || Math.Abs(maxWidth - layoutWidth) < 0.5f))
+            if(LaidOut
+            && allowSplitWords == LayoutSplitWords
+            && themeScale == LayoutUiScale
+            && DefaultScale == LayoutScale
+            && DefaultFont == LayoutFont
+            && (maxWidth == LayoutWidth || Math.Abs(maxWidth - LayoutWidth) < 0.5f))
                 return LayoutSize;
 
-            laidOut = true;
-            layoutFont = DefaultFont;
-            layoutScale = DefaultScale;
-            layoutWidth = maxWidth;
-            layoutUiScale = themeScale;
+            LaidOut = true;
+            LayoutSplitWords = allowSplitWords;
+            LayoutFont = DefaultFont;
+            LayoutScale = DefaultScale;
+            LayoutWidth = maxWidth;
+            LayoutUiScale = themeScale;
 
-            if(!tokenized)
+            if(HasSplits) // rebuild the unsplit words
+                ResetTokenize();
+
+            if(!Tokenized)
                 Tokenize();
 
-            lineCount = 0;
-            Array.Clear(lines, 0, lines.Length);
+            LineCount = 0;
+            Array.Clear(Lines, 0, Lines.Length);
 
             cursorX = 0f;
             cursorY = 0f;
@@ -842,32 +882,36 @@ namespace Digi.ScreenSpaceUI
 
             // per-run values, recomputed only when the run changes
             int run = -1;
-            string font = null;
+            MyStringId fontId = MyStringId.NullOrEmpty;
+            MyStringId defaultFontId = MyStringId.GetOrCompute(DefaultFont);
+            string fontStr = DefaultFont;
             FontData fontData;
             float scale = 0f;
             float fontHeight = 0f;
             float spaceWidth = -1f;
 
-            for(int i = 0; i < itemCount; i++)
+            for(int i = 0; i < ItemCount; i++)
             {
-                if(items[i].Run != run)
+                if(Items[i].RunIndex != run)
                 {
-                    run = items[i].Run;
-                    font = runs[run].Font ?? DefaultFont;
-                    //if(!MyScreenSpaceText.IsFontAvailable(font))
-                    //    font = MyFontEnum.Debug;
+                    run = Items[i].RunIndex;
+                    fontId = Runs[run].Font;
+                    if(fontId == MyStringId.NullOrEmpty)
+                        fontId = defaultFontId;
 
-                    if(!Shared.FontCaches.TryGetValue(font, out fontData))
-                        Shared.FontCaches[font] = (fontData = new FontData(font));
+                    if(!Shared.FontCaches.TryGetValue(fontId, out fontData))
+                        Shared.FontCaches[fontId] = (fontData = new FontData(fontId));
 
-                    scale = DefaultScale * runs[run].Scale;
+                    fontStr = fontData.Font;
+
+                    scale = DefaultScale * Runs[run].Scale;
                     fontHeight = (fontData.LineHeight * scale) / themeScale;
                     spaceWidth = (fontData.SpaceWidth * scale) / themeScale;
                     if(spaceWidth < 0.5f)
                         spaceWidth = scale * 6f;
                 }
 
-                var kind = items[i].Kind;
+                var kind = Items[i].Kind;
 
                 switch(kind)
                 {
@@ -876,7 +920,7 @@ namespace Digi.ScreenSpaceUI
                         break;
 
                     case ItemKind.Space:
-                        pendingSpace += spaceWidth * items[i].Word.Length;
+                        pendingSpace += spaceWidth * Items[i].Word.Length;
                         break;
 
                     case ItemKind.Sprite:
@@ -885,12 +929,14 @@ namespace Digi.ScreenSpaceUI
                         float w, h;
                         if(kind == ItemKind.Sprite)
                         {
-                            w = runs[run].SpriteWidth * fontHeight;
-                            h = runs[run].SpriteHeight * fontHeight;
+                            w = Runs[run].SpriteWidth * fontHeight;
+                            h = Runs[run].SpriteHeight * fontHeight;
                         }
                         else
                         {
-                            w = Measure(font, items[i].Word, scale).X / themeScale;
+                            TmpSB.Clear().Append(Items[i].Word.Text, Items[i].Word.Start, Items[i].Word.Length);
+                            Vector2 measured = MyScreenSpaceText.MeasurePixels(fontStr, TmpSB, scale);
+                            w = measured.X / themeScale;
                             h = fontHeight;
                         }
 
@@ -903,30 +949,84 @@ namespace Digi.ScreenSpaceUI
                         cursorX += gap;
                         pendingSpace = 0f;
 
-                        items[i].X = cursorX;
-                        items[i].W = w;
-                        items[i].H = h;
+                        // after the wrap above, an oversized word is always at the start of a line
+                        bool split = false;
+                        if(allowSplitWords && kind == ItemKind.Word && w > maxWidth)
+                        {
+                            int length = Items[i].Word.Length;
+                            int fit = FitLength(Items[i].Word.Text, Items[i].Word.Start, length, fontStr, scale, maxWidth * themeScale);
+                            if(fit < length)
+                            {
+                                SplitItem(i, fit);
+                                TmpSB.Clear().Append(Items[i].Word.Text, Items[i].Word.Start, fit);
+                                w = MyScreenSpaceText.MeasurePixels(fontStr, TmpSB, scale).X / themeScale;
+                                split = true;
+                            }
+                        }
+
+                        Items[i].X = cursorX;
+                        Items[i].W = w;
+                        Items[i].H = h;
                         cursorX += w;
 
                         if(h > lineHeight)
                             lineHeight = h;
+
+                        if(split)
+                            FinishLine(h, i + 1); // the remainder is handled next iteration
                         break;
                     }
                 }
             }
 
             if(lineHeight > 0f)
-                FinishLine(0f, itemCount);
+                FinishLine(0f, ItemCount);
 
             float widest = 0f;
-            for(int l = 0; l < lineCount; l++)
+            for(int l = 0; l < LineCount; l++)
             {
-                if(lines[l].Width > widest)
-                    widest = lines[l].Width;
+                if(Lines[l].Width > widest)
+                    widest = Lines[l].Width;
             }
 
             LayoutSize = new Vector2(widest, cursorY > 0f ? cursorY - ExtraLineSpacing : 0f);
             return LayoutSize;
+        }
+
+        /// <summary>Longest prefix that fits in maxPixels, always at least one character.</summary>
+        static int FitLength(string text, int start, int length, string font, float scale, float maxPixels)
+        {
+            int low = 1, high = length - 1;
+            while(low < high)
+            {
+                int mid = (low + high + 1) / 2;
+                TmpSB.Clear().Append(text, start, mid);
+                if(MyScreenSpaceText.MeasurePixels(font, TmpSB, scale).X <= maxPixels)
+                    low = mid;
+                else
+                    high = mid - 1;
+            }
+
+            // don't cut a surrogate pair in half
+            if(char.IsHighSurrogate(text[start + low - 1]))
+                low += low > 1 ? -1 : 1;
+
+            return low;
+        }
+
+        /// <summary>Keeps the first <paramref name="length"/> chars in item i and moves the rest into a new item after it.</summary>
+        void SplitItem(int i, int length)
+        {
+            if(ItemCount >= Items.Length)
+                Array.Resize(ref Items, Items.Length * 2);
+
+            Array.Copy(Items, i, Items, i + 1, ItemCount - i);
+            ItemCount++;
+
+            StringSegment word = Items[i].Word;
+            Items[i].Word = new StringSegment(word.Text, word.Start, length);
+            Items[i + 1].Word = new StringSegment(word.Text, word.Start + length, word.Length - length);
+            HasSplits = true;
         }
 
         /// <summary>Closes the line made of items [lineFirst, next); the next line starts at <paramref name="next"/>.</summary>
@@ -936,21 +1036,21 @@ namespace Digi.ScreenSpaceUI
 
             for(int k = lineFirst; k < next; k++)
             {
-                if(items[k].Kind == ItemKind.Word)
-                    items[k].Y = h - items[k].H; // text sits on the line bottom
-                else if(items[k].Kind == ItemKind.Sprite)
-                    items[k].Y = (h - items[k].H) * 0.5f;
+                if(Items[k].Kind == ItemKind.Word)
+                    Items[k].Y = h - Items[k].H; // text sits on the line bottom
+                else if(Items[k].Kind == ItemKind.Sprite)
+                    Items[k].Y = (h - Items[k].H) * 0.5f;
             }
 
-            if(lineCount >= lines.Length)
-                Array.Resize(ref lines, lines.Length * 2);
+            if(LineCount >= Lines.Length)
+                Array.Resize(ref Lines, Lines.Length * 2);
 
-            lines[lineCount].First = lineFirst;
-            lines[lineCount].Count = next - lineFirst;
-            lines[lineCount].Width = cursorX;
-            lines[lineCount].Height = h;
-            lines[lineCount].Y = cursorY;
-            lineCount++;
+            Lines[LineCount].First = lineFirst;
+            Lines[LineCount].Count = next - lineFirst;
+            Lines[LineCount].Width = cursorX;
+            Lines[LineCount].Height = h;
+            Lines[LineCount].Y = cursorY;
+            LineCount++;
 
             cursorY += h + ExtraLineSpacing;
             cursorX = 0f;
@@ -959,67 +1059,79 @@ namespace Digi.ScreenSpaceUI
             lineFirst = next;
         }
 
-        // ------------------------------------------------------------------ drawing / hit testing
-
-        static float LineOffset(float freeSpace, TextAlignment align)
-        {
-            if(align == TextAlignment.LEFT || freeSpace <= 0f || float.IsInfinity(freeSpace))
-                return 0f;
-
-            return align == TextAlignment.CENTER ? freeSpace * 0.5f : freeSpace;
-        }
-
         /// <summary>Draws a laid-out text (call Layout first).</summary>
         /// <param name="origin">Top-left in window pixels.</param>
         /// <param name="areaWidth">Width in window pixels used for CENTER / RIGHT alignment.</param>
         /// <param name="hoveredLink">Link id to draw highlighted, or null.</param>
-        public void Draw(Vector2 origin, float areaWidth, TextAlignment align, Color color, MyScreenSpaceLayer layer, string hoveredLink)
+        /// <param name="transitionAlpha">alpha multiplier for all the text, mainly used for transitions</param>
+        public void Draw(MyScreenSpaceLayer layer, Vector2 origin, TextAlignment align = TextAlignment.LEFT, float areaWidth = default(float), string hoveredLink = null, float transitionAlpha = 1f)
         {
-            if(!laidOut)
+            if(!LaidOut)
                 return;
 
             float ui = UiTheme.Scale;
+            MyStringId hoveredLinkId = MyStringId.GetOrCompute(hoveredLink); // supports null
 
-            for(int l = 0; l < lineCount; l++)
+            for(int l = 0; l < LineCount; l++)
             {
-                float offset = LineOffset(areaWidth - lines[l].Width * ui, align);
-                float lineY = lines[l].Y;
-                int end = lines[l].First + lines[l].Count;
+                float freeSpace = areaWidth - Lines[l].Width * ui;
+                float offset = align == TextAlignment.LEFT || freeSpace <= 0f || float.IsInfinity(freeSpace) ? 0f
+                              : align == TextAlignment.CENTER ? freeSpace * 0.5f
+                               : freeSpace;
 
-                for(int k = lines[l].First; k < end; k++)
+                float lineY = Lines[l].Y;
+                int end = Lines[l].First + Lines[l].Count;
+
+                for(int k = Lines[l].First; k < end; k++)
                 {
-                    ItemKind kind = items[k].Kind;
+                    ItemKind kind = Items[k].Kind;
                     if(kind != ItemKind.Word && kind != ItemKind.Sprite)
                         continue;
 
-                    int run = items[k].Run;
-                    string link = runs[run].Link;
-                    Color runColor = runs[run].Color;
-                    float x = (float)Math.Round(origin.X + offset + items[k].X * ui);
-                    float y = (float)Math.Round(origin.Y + (lineY + items[k].Y) * ui);
+                    int run = Items[k].RunIndex;
+                    MyStringId link = Runs[run].Link;
+                    Color runColor = Runs[run].Color;
+                    StyleFlags flags = Runs[run].Flags;
+                    float x = (float)Math.Round(origin.X + offset + Items[k].X * ui);
+                    float y = (float)Math.Round(origin.Y + (lineY + Items[k].Y) * ui);
 
-                    bool hasColor = runColor != RichRun.NoColor;
-
-                    Color c = color;
+                    bool hasColor = (flags & StyleFlags.HasColor) != 0;
+                    Color c = DefaultColor;
                     if(hasColor)
-                        c = runColor;
-                    else if(link != null)
-                        c = (link == hoveredLink) ? LinkHoverColor : LinkColor;
-
-                    if(kind == ItemKind.Sprite)
                     {
-                        var dest = new Rectangle((int)x, (int)y, (int)Math.Round(items[k].W * ui), (int)Math.Round(items[k].H * ui));
-                        MyScreenSpaceSprite.DrawPixels(runs[run].Sprite, dest, null, hasColor ? c : new Color(255, 255, 255, color.A), 0f, layer);
+                        c = runColor;
                     }
                     else
                     {
-                        // Word.ToString() allocates the first time only: it is called on the array element itself, so the cache stays
-                        MyScreenSpaceText.DrawPixels(runs[run].Font ?? DefaultFont, items[k].Word.ToString(), new Vector2(x, y), DefaultScale * runs[run].Scale, c,
+                        if(kind == ItemKind.Sprite)
+                            c = new Color(255, 255, 255, DefaultColor.A);
+                        else if(link != MyStringId.NullOrEmpty)
+                            c = (link == hoveredLinkId) ? LinkHoverColor : LinkColor;
+                    }
+
+                    if(transitionAlpha < 1f)
+                        UiTheme.TA(transitionAlpha, ref c);
+
+                    if(kind == ItemKind.Sprite)
+                    {
+                        var dest = new Rectangle((int)x, (int)y, (int)Math.Round(Items[k].W * ui), (int)Math.Round(Items[k].H * ui));
+                        MyScreenSpaceSprite.DrawPixels(Runs[run].Sprite, dest, null, c, 0f, layer);
+                    }
+                    else
+                    {
+                        MyStringId font = Runs[run].Font;
+                        string fontStr = (font != MyStringId.NullOrEmpty ? font.String : DefaultFont);
+
+                        // TextSegment.ToString() allocates the first time only: it is called on the array element itself, so the cache stays
+                        string text = Items[k].Word.ToString();
+
+                        MyScreenSpaceText.DrawPixels(fontStr, text, new Vector2(x, y), DefaultScale * Runs[run].Scale, c,
                             MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP, float.PositiveInfinity, layer);
 
-                        if(runs[run].Underline || (link != null && link == hoveredLink))
+                        if((flags & StyleFlags.Underline) != 0 || (link != MyStringId.NullOrEmpty && link == hoveredLinkId))
                         {
-                            UiDraw.Fill(new Rectangle((int)x, (int)(y + items[k].H * ui) - UiTheme.BorderPx, (int)Math.Ceiling(items[k].W * ui), UiTheme.BorderPx), c, layer);
+                            var lineRect = new Rectangle((int)x, (int)(y + Items[k].H * ui) - UiTheme.BorderPx, (int)Math.Ceiling(Items[k].W * ui), UiTheme.BorderPx);
+                            UiDraw.Fill(lineRect, c, layer);
                         }
                     }
                 }
@@ -1029,27 +1141,31 @@ namespace Digi.ScreenSpaceUI
         /// <summary>Returns the link id under a window-pixel position, or null.</summary>
         public string HitTestLink(Vector2 origin, float areaWidth, TextAlignment align, Vector2 point)
         {
-            if(!HasLinks || !laidOut)
+            if(!HasLinks || !LaidOut)
                 return null;
 
             float ui = UiTheme.Scale;
 
-            for(int l = 0; l < lineCount; l++)
+            for(int l = 0; l < LineCount; l++)
             {
-                float offset = LineOffset(areaWidth - lines[l].Width * ui, align);
-                int end = lines[l].First + lines[l].Count;
+                float freeSpace = areaWidth - Lines[l].Width * ui;
+                float offset = align == TextAlignment.LEFT || freeSpace <= 0f || float.IsInfinity(freeSpace) ? 0f
+                              : align == TextAlignment.CENTER ? freeSpace * 0.5f
+                               : freeSpace;
 
-                for(int k = lines[l].First; k < end; k++)
+                int end = Lines[l].First + Lines[l].Count;
+
+                for(int k = Lines[l].First; k < end; k++)
                 {
-                    string link = runs[items[k].Run].Link;
-                    if(link == null || (items[k].Kind != ItemKind.Word && items[k].Kind != ItemKind.Sprite))
+                    MyStringId link = Runs[Items[k].RunIndex].Link;
+                    if(link == MyStringId.NullOrEmpty || (Items[k].Kind != ItemKind.Word && Items[k].Kind != ItemKind.Sprite))
                         continue;
 
-                    float x = origin.X + offset + items[k].X * ui;
-                    float y = origin.Y + (lines[l].Y + items[k].Y) * ui;
+                    float x = origin.X + offset + Items[k].X * ui;
+                    float y = origin.Y + (Lines[l].Y + Items[k].Y) * ui;
 
-                    if(point.X >= x && point.X < x + items[k].W * ui && point.Y >= y && point.Y < y + items[k].H * ui)
-                        return link;
+                    if(point.X >= x && point.X < x + Items[k].W * ui && point.Y >= y && point.Y < y + Items[k].H * ui)
+                        return link.String;
                 }
             }
             return null;

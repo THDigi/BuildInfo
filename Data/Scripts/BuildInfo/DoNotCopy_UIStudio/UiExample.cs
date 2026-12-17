@@ -1,4 +1,5 @@
 #if false
+using System;
 using Sandbox.ModAPI;
 using VRage.Game.Components;
 using VRage.Input;
@@ -6,15 +7,6 @@ using VRageMath;
 
 namespace Digi.ScreenSpaceUI.Example
 {
-    // Demo: L toggles a window. Nothing is positioned by hand except the window itself: the panel stacks its
-    // children vertically, rows are horizontal containers, and the window grows to fit.
-    // All numbers are layout units (1 unit = 1 px at 1080p, scaled automatically to the real resolution), and
-    // positions are relative to the safe GUI rectangle, so this window looks the same at any resolution.
-    // Delete this file (or the descriptor attribute) once you build your own UI.
-    //
-    // For a window that owns the mouse, build the same tree in a MyModScreen, call root.Update() / root.Draw()
-    // from its OnDraw and set root.RequireVisibleCursor = false.
-
     [MySessionComponentDescriptor(MyUpdateOrder.NoUpdate)]
     public class UiExampleSession : MySessionComponentBase
     {
@@ -25,25 +17,23 @@ namespace Digi.ScreenSpaceUI.Example
         UiLabel status;
         int clicks;
 
-        public override void LoadData()
+        void CreateUI()
         {
-            if(MyAPIGateway.Utilities == null || MyAPIGateway.Utilities.IsDedicated) return;
-
             root = new UiRoot();
 
             window = new UiPanel();
             window.Position = new Vector2(200f, 120f);
-            window.Size.X = 480f;               // only the width; the height follows the content
+            window.Size.X = 480f; // only the width; the height follows the content
             window.FitHeight = true;
             window.Spacing = 12f;
-            window.Title = "<c:88CCFF>SEUi</> demo window";
+            window.TitleLabel.Rich.SetText("<c:88CCFF>SEUi</> demo window");
             window.Visible = false;
             root.Add(window);
 
             // rich text: colours, fonts, sizes, inline sprite, links
             var label = new UiLabel("Mixed <c:red>colours</>, <f:Blue>another font</>, <s:0.7>small</> and " +
                 "<c:orange><sprite:Square:1></> an inline sprite or icon <sprite:Conveyor/LargeBlockConveyorPipeJunction>.\nSecond line with a <link:docs>link</> " +
-                "and <u>underline</u>. Literal << works.");
+                "and <u>underline</>. Literal << works, and > is fine without escape.");
             label.Wrap = true;
             label.LinkClicked += (l, id) => SetStatus("Link clicked: " + RichText.Escape(id));
             window.Add(label);
@@ -54,10 +44,11 @@ namespace Digi.ScreenSpaceUI.Example
             var buttons = new UiContainer();
             buttons.Layout = UiLayout.Horizontal;
             buttons.FitHeight = true;
-            var b1 = new UiButton("Click me", OnButton);
-            b1.Fill = true;
+            var b1 = new UiButton("Click me", "some helpful message", OnButton);
+            b1.FillParentLayout = true;
             var b2 = new UiButton("<c:yellow>Second</>");
-            b2.Fill = true;
+            b2.FillParentLayout = true;
+            b2.Tooltip = "tooltip? yes.";
             b2.Click += b => SetStatus("Second button");
             buttons.Add(b1);
             buttons.Add(b2);
@@ -76,7 +67,7 @@ namespace Digi.ScreenSpaceUI.Example
             slider.Step = 1f;
             slider.ShowValue = true;
             slider.ValueFormat = "0'%'";
-            slider.Fill = true;
+            slider.FillParentLayout = true;
             row.Add(name);
             row.Add(slider);
             window.Add(row);
@@ -90,11 +81,12 @@ namespace Digi.ScreenSpaceUI.Example
             // scroll view: a fixed height, the rows inside stack automatically
             var list = new UiScrollView();
             list.Size.Y = 160f;
+            var content = list.Content;
             for(int i = 1; i <= 25; i++)
             {
                 int n = i;
-                if(i % 5 == 0) list.Content.Add(new UiButton("Row " + i + " (button)", b => SetStatus("Row " + n)));
-                else list.Content.Add(new UiLabel("Row <c:88CCFF>" + i + "</> - scroll with the wheel or drag the bar"));
+                if(i % 5 == 0) content.Add(new UiButton("Row " + i + " (button)", null, b => SetStatus("Row " + n)));
+                else content.Add(new UiLabel("Row <c:88CCFF>" + i + "</> - scroll with the wheel or drag the bar"));
             }
             window.Add(list);
         }
@@ -107,29 +99,62 @@ namespace Digi.ScreenSpaceUI.Example
 
         void SetStatus(string markup)
         {
-            status.Rich.Parse("<c:gray>Status:</> " + markup);
+            status.Rich.SetText("<c:gray>Status:</> " + markup);
         }
 
+        // bad example...
         BlankModScreen Screen = new BlankModScreen("");
+        Transition Transition;
+        bool Opened = false;
 
         public override void Draw()
         {
-            if(root == null) return;
-
-            var input = MyAPIGateway.Input;
-            if(input != null && input.IsNewKeyPressed(MyKeys.L))
+            try
             {
-                window.Visible = !window.Visible;
+                var input = MyAPIGateway.Input;
+                if(input != null && input.IsNewKeyPressed(MyKeys.L))
+                {
+                    Opened = !Opened;
+
+                    if(Opened)
+                    {
+                        if(root == null)
+                            CreateUI();
+
+                        Screen.Open();
+                        Transition.Open();
+                    }
+                    else
+                    {
+                        Screen.Close();
+                        Transition.Close();
+                    }
+                }
+
+                if(root == null)
+                    return;
+
+                if(Opened)
+                {
+                    window.Visible = true;
+                }
+                else if(Transition.FinishedFadingOut)
+                {
+                    window.Visible = false;
+                }
 
                 if(window.Visible)
-                    Screen.Open();
-                else
-                    Screen.Close();
+                {
+                    float transitionAlpha = Transition.Alpha;
+                    progress.Value = slider.Value / 100f;
+                    root.Update();
+                    root.Draw(transitionAlpha);
+                }
             }
-
-            progress.Value = slider.Value / 100f;
-            root.Update();
-            root.Draw();
+            catch(Exception e)
+            {
+                UiCore.Error(e.ToString());
+            }
         }
 
         protected override void UnloadData()

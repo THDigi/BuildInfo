@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using Sandbox.Definitions;
 using Sandbox.ModAPI;
+using VRage.Game;
 using VRage.Game.Components;
+using VRage.Game.Definitions;
 using VRage.Game.GUI.TextPanel;
 using VRage.Input;
 using VRage.Library.Utils;
@@ -13,30 +16,6 @@ using VRageMath;
 
 namespace Digi.ScreenSpaceUI.Editor
 {
-    // Basic in-game visual editor for the Ui* classes. Delete this file and nothing else is affected.
-    //
-    // Ctrl+F11 opens/closes it (closing the mouse screen, e.g. with Escape, closes it too; the design is kept).
-    // Everything is edited with the real layout engine, so what you see is what the exported code builds.
-    //   * Toolbox (left of the safe GUI area): "+ Kind" adds into the selected container, or next to the selected element.
-    //   * Drag an element to move it. In a free (Layout None) container it follows the mouse; in a stacking
-    //     container, dragging over a sibling reorders. Dropping over another container moves it in there.
-    //   * The square at the selection's bottom-right resizes it:
-    //       cyan   = both axes are free
-    //       yellow = one axis is controlled by a setting, only the free axis changes
-    //       red    = both axes are controlled: nothing changes; the settings in the right-hand box that do it light up
-    //                while the cursor is on the square. If the cause is not one of this element's own settings
-    //                (a parent that stretches it) using the square turns that off instead.
-    //   * Properties (right of the safe GUI area): toggles, cycle buttons and +/- steppers. Click a number or a text value
-    //     to type it (Enter = OK, Backspace works). In text, write \n for a line break.
-    //   * Hold ALT: the mouse screen closes so you can control the game, and all editor chrome and wireframes are
-    //     hidden, leaving the design as it would render.
-    //   * Export: "Export to file" writes UiEditorExport.cs to the mod's local storage folder, "Export to clipboard"
-    //     copies it. Paste it where you build your UI; 'root' is your UiRoot or any container. Variables use the
-    //     editor names so you can hook events afterwards.
-    //
-    // Not covered: events/logic, colours (use markup in the text), the rows inside a UiScrollView (exported empty),
-    // loading a design back from code.
-
     [MySessionComponentDescriptor(MyUpdateOrder.NoUpdate)]
     public class UiEditorSession : MySessionComponentBase
     {
@@ -111,12 +90,34 @@ namespace Digi.ScreenSpaceUI.Editor
 
         Dictionary<string, ElementInfo> ElementKinds = new Dictionary<string, ElementInfo>();
 
-        // ------------------------------------------------------------------ setup / frame
-
         public override void LoadData()
         {
-            if(MyAPIGateway.Utilities == null || MyAPIGateway.Utilities.IsDedicated)
-                return;
+            try
+            {
+            }
+            catch(Exception e)
+            {
+                UiCore.Error(e.ToString());
+            }
+        }
+
+        protected override void UnloadData()
+        {
+            try
+            {
+                CloseEditor();
+            }
+            catch(Exception e)
+            {
+                UiCore.Error(e.ToString());
+            }
+        }
+
+        void CreateUI()
+        {
+            screen = new UiEditorScreen();
+            screen.OnManualClose += CloseEditor;
+            root = new UiRoot(screen);
 
             AddElementKind("Label", () => new UiLabel("Label"));
             AddElementKind("Button", () => new UiButton("Button"));
@@ -126,28 +127,24 @@ namespace Digi.ScreenSpaceUI.Editor
             AddElementKind("ProgressBar", () => new UiProgressBar() { Value = 0.75f, });
             AddElementKind("Image", () => new UiImage("Square", 64, 64));
             AddElementKind("Separator", () => new UiSeparator());
-            AddElementKind("Panel", () => new UiPanel("Optional title"));
-            AddElementKind("Container", () => new UiContainer());
-            AddElementKind("ScrollView", () => new UiScrollView());
-
-            screen = new UiEditorScreen();
-            screen.OnManualClose += CloseEditor;
-            root = new UiRoot(screen);
+            AddElementKind("Panel", () => new UiPanel("Optional title") { Size = new Vector2(400, 300) });
+            AddElementKind("Container", () => new UiContainer() { Size = new Vector2(300, 200) });
+            AddElementKind("ScrollView", () => new UiScrollView() { Size = new Vector2(200, 300) });
 
             toolbox = new UiPanel("UI Editor") { Size = new Vector2(224f, 0f), Padding = 10f, Spacing = 4f, FitHeight = true };
 
             foreach(ElementInfo ei in ElementKinds.Values)
             {
-                toolbox.Add(Btn("+ " + ei.Name, b => Create(ei), align: TextAlignment.LEFT));
+                toolbox.Add(SmallButton("+ " + ei.Name, b => Create(ei), align: TextAlignment.LEFT));
             }
 
             toolbox.Add(new UiSeparator());
-            toolbox.Add(Btn("Select parent", b => { if(selected != null && selected.Parent != canvas) selected = selected.Parent; }));
-            toolbox.Add(Btn("Delete", b => Delete()));
-            toolbox.Add(Btn("Delete all", b => DeleteAll()));
-            toolbox.Add(Btn("Export to file", b => ExportToFile()));
-            toolbox.Add(Btn("Export to clipboard", b => ExportToClipboard()));
-            toolbox.Add(Btn("Close editor", b => ToggleEditor()));
+            toolbox.Add(SmallButton("Select parent", b => { if(selected != null && selected.Parent != canvas) selected = selected.Parent; }));
+            toolbox.Add(SmallButton("Delete (<c:yellow>del</>)", b => Delete()));
+            toolbox.Add(SmallButton("Delete all", b => DeleteAll()));
+            toolbox.Add(SmallButton("Export to file", b => ExportToFile()));
+            toolbox.Add(SmallButton("Export to clipboard", b => ExportToClipboard()));
+            toolbox.Add(SmallButton("Close editor", b => ToggleEditor()));
 
             status = new UiLabel { Wrap = true };
             SetStatus("Hold ALT to preview.");
@@ -157,11 +154,12 @@ namespace Digi.ScreenSpaceUI.Editor
             treeText.Wrap = false;
             treeText.FillParentLayout = true;
             treeText.AutoSize = true;
-            treeRB = new RichTextBuilder(treeText.Rich);
+            treeRB = new RichTextBuilder(treeText.Rich, 1024);
 
             treeScroll = new UiScrollView();
+            treeScroll.Size = new Vector2(200, 400);
             treeScroll.FillParentLayout = true;
-            treeScroll.Content.Add(treeText);
+            treeScroll.Add(treeText);
             toolbox.Add(treeScroll);
 
             infoPanel = new UiPanel { Size = new Vector2(230f, 0f), Padding = 10f, Spacing = 4f, FitHeight = true };
@@ -171,8 +169,8 @@ namespace Digi.ScreenSpaceUI.Editor
             popup.Add(popupText);
 
             var buttons = new UiContainer { Layout = UiLayout.Horizontal, FitHeight = true };
-            UiButton ok = Btn("OK (Enter)", b => CommitPopup());
-            UiButton cancel = Btn("Cancel", b => ClosePopup());
+            UiButton ok = SmallButton("OK (Enter)", b => CommitPopup());
+            UiButton cancel = SmallButton("Cancel", b => ClosePopup());
             ok.FillParentLayout = true;
             cancel.FillParentLayout = true;
             buttons.Add(ok);
@@ -190,12 +188,6 @@ namespace Digi.ScreenSpaceUI.Editor
             RebuildRows();
         }
 
-        protected override void UnloadData()
-        {
-            CloseEditor();
-            root = null;
-        }
-
         void AddElementKind(string name, Func<UiElementBase> factory)
         {
             ElementKinds[name] = new ElementInfo(name, factory);
@@ -203,97 +195,86 @@ namespace Digi.ScreenSpaceUI.Editor
 
         public override void Draw()
         {
-            if(root == null)
-                return;
-
-            var input = MyAPIGateway.Input;
-
-            // DEBUG testing
-            if(input.IsNewKeyPressed(MyKeys.J))
+            try
             {
-                new UiPopupScreen("hey", "yes",
-                    onSubmit: (string v, out string error) =>
-                    {
-                        error = null;
+                var input = MyAPIGateway.Input;
 
-                        if(v == "yes")
-                            error = "WHY SO POSITIVE <.<";
-
-                        MyAPIGateway.Utilities.ShowNotification("submit");
-                    }, onCancel: () =>
-                    {
-                        MyAPIGateway.Utilities.ShowNotification("cancelled");
-                    }
-                );
-            }
-
-            if(input.IsNewKeyPressed(MyKeys.F11) && input.IsAnyCtrlKeyPressed())
-            {
-                if(!visible || (visible && screen.HasFocus))
+                if(input.IsNewKeyPressed(MyKeys.F11) && input.IsAnyCtrlKeyPressed())
+                {
                     ToggleEditor();
+                }
+
+                if(!visible)
+                    return;
+
+                bool alt = input.IsAnyAltKeyPressed();
+                if(alt != preview)
+                {
+                    preview = alt;
+
+                    if(preview)
+                        StopInputCapture(); // gives the game its controls back
+                    else
+                        StartInputCapture();
+                }
+
+                toolbox.Visible = infoPanel.Visible = !preview;
+                popup.Visible = popupOpen && !preview;
+                toolbox.Enabled = infoPanel.Enabled = !popupOpen;
+                handleHot = false;
+
+                if(popupOpen && !preview)
+                    UpdatePopup();
+                else if(screenOpen && selected != null && input.IsNewKeyPressed(MyKeys.Delete))
+                    Delete();
+
+                if(selected != builtFor || rowsDirty)
+                    RebuildRows();
+
+                UpdateTree();
+
+                foreach(Action a in refreshers)
+                    a.Invoke();
+
+                root.Update();
+
+                // chrome sits outside the safe GUI area, against the window edges (units are relative to the safe area's corner)
+                RectangleF safe = MyScreenSpace.GetSafeGuiArea();
+                float s = UiTheme.Scale;
+                canvas.Size = new Vector2(safe.Width / s, safe.Height / s);
+                // TODO: fix canvas not getting input from outside safe area...
+
+                toolbox.Position = new Vector2(-safe.X / s + Margin, -safe.Y / s + Margin);
+                infoPanel.Position = new Vector2((safe.X + safe.Width) / s - Margin - infoPanel.Size.X, -safe.Y / s + Margin);
+                popup.Position = new Vector2((canvas.Size.X - popup.Size.X) * 0.5f, canvas.Size.Y * 0.3f);
+
+                if(!preview && !popupOpen)
+                    HandleMouse();
+
+                const float transitionAlpha = 1f;
+
+                canvas.Update();
+                canvas.Draw(root.Layer, root.Origin, transitionAlpha);
+
+                if(!preview)
+                    DrawWireframes(transitionAlpha);
+
+                root.Draw(transitionAlpha);
+
+                if(!preview)
+                    DrawHighlights(transitionAlpha);
             }
-
-            if(!visible)
-                return;
-
-            bool alt = input.IsAnyAltKeyPressed();
-            if(alt != preview)
+            catch(Exception e)
             {
-                preview = alt;
-
-                if(preview)
-                    StopInputCapture(); // gives the game its controls back
-                else
-                    StartInputCapture();
+                UiCore.Error(e.ToString());
             }
-
-            toolbox.Visible = infoPanel.Visible = !preview;
-            popup.Visible = popupOpen && !preview;
-            toolbox.Enabled = infoPanel.Enabled = !popupOpen;
-            handleHot = false;
-
-            if(popupOpen && !preview)
-                UpdatePopup();
-            else if(screenOpen && selected != null && input.IsNewKeyPressed(MyKeys.Delete))
-                Delete();
-
-            if(selected != builtFor || rowsDirty)
-                RebuildRows();
-
-            UpdateTree();
-
-            for(int i = 0; i < refreshers.Count; i++)
-                refreshers[i]();
-
-            root.Update();
-
-            // chrome sits outside the safe GUI area, against the window edges (units are relative to the safe area's corner)
-            RectangleF safe = MyScreenSpace.GetSafeGuiArea();
-            float s = UiTheme.Scale;
-            canvas.Size = new Vector2(safe.Width / s, safe.Height / s);
-            // TODO: fix canvas not getting input from outside safe area...
-
-            toolbox.Position = new Vector2(-safe.X / s + Margin, -safe.Y / s + Margin);
-            infoPanel.Position = new Vector2((safe.X + safe.Width) / s - Margin - infoPanel.Size.X, -safe.Y / s + Margin);
-            popup.Position = new Vector2((canvas.Size.X - popup.Size.X) * 0.5f, canvas.Size.Y * 0.3f);
-
-            if(!preview && !popupOpen)
-                HandleMouse();
-
-            canvas.Update();
-            canvas.Draw(root.Layer, root.Origin);
-
-            if(!preview)
-                DrawWireframes();
-
-            root.Draw();
-
-            if(!preview)
-                DrawHighlights();
         }
 
         public void ToggleEditor()
         {
+            if(screen == null)
+                CreateUI();
+
             visible = !visible;
             preview = false;
 
@@ -354,31 +335,31 @@ namespace Digi.ScreenSpaceUI.Editor
         {
             foreach(var c in element.Children)
             {
-                treeRB.Line().Text(' ', level).Text("• ");
+                treeRB.Line().Text('-', level).Text(" ");
+
                 if(selected == c)
                     treeRB.Color(SelectionColor);
-                treeRB.Text(NameOf(c)).CloseLast();
+
+                treeRB.Text(c.ToString());
+
+                if(selected == c)
+                    treeRB.CloseLast();
+
                 TreeEntry(c, level + 1);
             }
         }
 
-        static UiButton Btn(string text, Action<UiButton> click, float width = 0f, TextAlignment align = TextAlignment.CENTER)
+        static UiButton SmallButton(string text, Action<UiButton> click, float width = 0f, TextAlignment align = TextAlignment.CENTER, string tooltip = null)
         {
-            var button = new UiButton(text, click);
+            var button = new UiButton(text, tooltip, click);
+            button.Size.Y = UiTheme.ButtonSmallHeight;
             button.Label.Align = align;
-            button.Size.Y = 26f;
-
-            // DEBUG
-            button.Tooltip = "<c:red>[DEBUG]</> test tooltip for " + text;
-
             if(width > 0f)
                 button.Size.X = width;
-
             return button;
         }
 
-        // ------------------------------------------------------------------ what controls a size
-
+        #region what controls a size
         /// <summary>
         /// For each axis, a mask of what controls it (0 = Size is free there). A label sizing itself, a container's
         /// FitHeight, Fill and the parent's width stretch are the only things that overwrite Size.
@@ -430,9 +411,9 @@ namespace Digi.ScreenSpaceUI.Editor
         {
             return new Rectangle(e.Rect.Right - HandleSize, e.Rect.Bottom - HandleSize, HandleSize, HandleSize);
         }
+        #endregion
 
-        // ------------------------------------------------------------------ mouse editing
-
+        #region mouse editing
         static float Snap(float value)
         {
             return (float)Math.Round(value / Grid) * Grid;
@@ -474,12 +455,13 @@ namespace Digi.ScreenSpaceUI.Editor
             bool onHandle = selected != null && root.HoveredElement == null && HandleRect(selected).Contains((int)p.X, (int)p.Y);
             handleHot = selected != null && (drag == DragMode.Resize || onHandle);
 
+            // TODO: tooltips into its own thing
             var hovered = root.HoveredElement;
             if(hovered?.Tooltip != null)
             {
                 tooltip.Rich.SetText(hovered.Tooltip);
                 tooltip.Update();
-                tooltip.Draw(MyScreenSpaceLayer.AboveEverything, UiInput.Cursor + new Vector2(32, 32));
+                tooltip.Draw(MyScreenSpaceLayer.AboveEverything, UiInput.Cursor + new Vector2(32, 32), 1f);
             }
 
             if(UiInput.LeftPressed && root.HoveredElement == null) // pressed on the canvas, not on the chrome
@@ -508,7 +490,7 @@ namespace Digi.ScreenSpaceUI.Editor
                     if(selected != null)
                     {
                         drag = DragMode.Move;
-                        grab = p - selected.Abs;
+                        grab = p - selected.PositionAbs;
                     }
                 }
             }
@@ -520,10 +502,10 @@ namespace Digi.ScreenSpaceUI.Editor
                 Vector2 size = selected.Size;
 
                 if(rx == Restrict.None)
-                    size.X = Math.Max(Grid * 2, Snap((p.X - selected.Abs.X) / s));
+                    size.X = Math.Max(Grid * 2, Snap((p.X - selected.PositionAbs.X) / s));
 
                 if(ry == Restrict.None)
-                    size.Y = Math.Max(Grid * 2, Snap((p.Y - selected.Abs.Y) / s));
+                    size.Y = Math.Max(Grid * 2, Snap((p.Y - selected.PositionAbs.Y) / s));
 
                 selected.Size = size;
             }
@@ -533,8 +515,6 @@ namespace Digi.ScreenSpaceUI.Editor
                 UiElementBase target = Pick(canvas, p, selected);
                 UiContainer drop = target as UiContainer;
 
-                // DEBUG ...???
-                //if(drop == null || target is UiScrollView)
                 if(drop == null)
                     drop = target?.Parent as UiContainer ?? canvas;
 
@@ -548,8 +528,8 @@ namespace Digi.ScreenSpaceUI.Editor
                 if(drop.Layout == UiLayout.None)
                 {
                     selected.Position = new Vector2(
-                        Snap((p.X - grab.X - drop.Abs.X) / s),
-                        Snap((p.Y - grab.Y - drop.Abs.Y) / s));
+                        Snap((p.X - grab.X - drop.PositionAbs.X) / s),
+                        Snap((p.Y - grab.Y - drop.PositionAbs.Y) / s));
                 }
                 else if(target != null && target != selected && target.Parent == drop)
                 {
@@ -577,42 +557,42 @@ namespace Digi.ScreenSpaceUI.Editor
             foreach(UiElementBase c in clonedChildren) parent.Remove(c);
             foreach(UiElementBase c in clonedChildren) parent.Add(c);
         }
+        #endregion
 
-        // ------------------------------------------------------------------ wireframes
-
-        void DrawWireframes()
+        #region wireframes
+        void DrawWireframes(float transitionAlpha)
         {
             var safeF = MyScreenSpace.GetSafeGuiArea();
             var safe = new Rectangle((int)safeF.X, (int)safeF.Y, (int)safeF.Width, (int)safeF.Height);
-            UiDraw.CutBorder(safe, 0, UiCorners.None, 1, SafeAreaColor, root.Layer);
+            UiDraw.CutBorder(safe, 0, UiCorners.None, 1, UiTheme.TA(SafeAreaColor, transitionAlpha), root.Layer);
 
-            DrawOutlines(canvas);
+            DrawOutlines(canvas, transitionAlpha);
 
             if(selected == null)
                 return;
 
             Restrict rx, ry;
             Restrictions(selected, out rx, out ry);
-            UiDraw.CutBorder(selected.Rect, 0, UiCorners.None, 2, SelectionColor, root.Layer);
-            UiDraw.Fill(HandleRect(selected), HandleColor(rx, ry), root.Layer);
+            UiDraw.CutBorder(selected.Rect, 0, UiCorners.None, 2, UiTheme.TA(SelectionColor, transitionAlpha), root.Layer);
+            UiDraw.Fill(HandleRect(selected), UiTheme.TA(HandleColor(rx, ry), transitionAlpha), root.Layer);
         }
 
-        void DrawOutlines(UiElementBase e)
+        void DrawOutlines(UiElementBase e, float transitionAlpha)
         {
             if(!e.Visible)
                 return;
 
             if(e != canvas)
-                UiDraw.CutBorder(e.Rect, 0, UiCorners.None, 1, OutlineColor, root.Layer);
+                UiDraw.CutBorder(e.Rect, 0, UiCorners.None, 1, UiTheme.TA(OutlineColor, transitionAlpha), root.Layer);
 
             for(int i = 0; i < e.Children.Count; i++)
             {
-                DrawOutlines(e.Children[i]);
+                DrawOutlines(e.Children[i], transitionAlpha);
             }
         }
 
         /// <summary>While the cursor is on the resize square, outlines the settings that control the size.</summary>
-        void DrawHighlights()
+        void DrawHighlights(float transitionAlpha)
         {
             if(selected == null || !handleHot)
                 return;
@@ -620,24 +600,25 @@ namespace Digi.ScreenSpaceUI.Editor
             Restrict rx, ry;
             Restrictions(selected, out rx, out ry);
             Color c = HandleColor(rx, ry);
-            Restrict all = rx | ry;
+            UiTheme.TA(transitionAlpha, ref c);
 
+            Restrict all = rx | ry;
             Highlight("autosize", (all & Restrict.Auto) != 0, c);
-            Highlight("wrap", (rx & Restrict.Auto) != 0, c);   // these two also free the width of a label
+            Highlight("wrap", (rx & Restrict.Auto) != 0, c); // these two also free the width of a label
             Highlight("align", (rx & Restrict.Auto) != 0, c);
             Highlight("fit", (all & Restrict.Fit) != 0, c);
             Highlight("fill", (all & Restrict.Fill) != 0, c);
         }
 
-        void Highlight(string key, bool on, Color color)
+        void Highlight(string key, bool on, Color color) // color pre-transition-alpha'd
         {
             UiElementBase row;
             if(on && rowByKey.TryGetValue(key, out row))
                 UiDraw.CutBorder(row.Rect, 0, UiCorners.None, 2, color, root.Layer);
         }
+        #endregion
 
-        // ------------------------------------------------------------------ add / delete
-
+        #region add / delete
         class ElementInfo
         {
             public string Name;
@@ -663,11 +644,8 @@ namespace Digi.ScreenSpaceUI.Editor
             e.Tag = varName;
 
             UiContainer parent;
-            var scrollSelected = selected as UiScrollView;
-            if(scrollSelected != null)
-                parent = scrollSelected.Content;
-            else
-                parent = selected as UiContainer ?? selected?.Parent as UiContainer ?? canvas;
+
+            parent = selected as UiContainer ?? selected?.Parent as UiContainer ?? canvas;
 
             parent.Add(e);
             e.Position = new Vector2(16f, 16f);
@@ -700,23 +678,9 @@ namespace Digi.ScreenSpaceUI.Editor
                 return null;
             });
         }
+        #endregion
 
-        // ------------------------------------------------------------------ property rows (rebuilt when the selection changes)
-
-        static UiLabel TextOf(UiElementBase e)
-        {
-            return (e as UiLabel)
-                ?? (e as UiButton)?.Label
-                ?? (e as UiCheckBox)?.Label
-                ?? (e as UiPanel)?.TitleLabel
-                ?? (e as UiProgressBar)?.Label;
-        }
-
-        static string NameOf(UiElementBase e)
-        {
-            return e.Tag as string ?? e.GetType().Name;
-        }
-
+        #region property rows (rebuilt when the selection changes)
         static bool IsIdentifier(string s)
         {
             if(s.Length == 0 || !(char.IsLetter(s[0]) || s[0] == '_'))
@@ -743,6 +707,8 @@ namespace Digi.ScreenSpaceUI.Editor
 
         void RebuildRows()
         {
+            root.Select(null);
+
             builtFor = selected;
             rowsDirty = false;
 
@@ -762,23 +728,26 @@ namespace Digi.ScreenSpaceUI.Editor
                 return;
             }
 
-            refreshers.Add(() => header.Text = "<c:88CCFF>" + RichText.Escape(NameOf(e)) + "</> (" + e.GetType().Name + ")");
+            refreshers.Add(() => header.Text = "<c:88CCFF>" + RichText.Escape(e.ToString()) + "</> (" + e.GetType().Name + ")");
 
             var parent = e.Parent as UiContainer;
             Restrict rx, ry;
             Restrictions(e, out rx, out ry);
 
-            UiLabel textInput = TextOf(e);
             var label = e as UiLabel;
             var check = e as UiCheckBox;
             var slider = e as UiSlider;
             var progress = e as UiProgressBar;
             var image = e as UiImage;
-            //var panel = e as UiPanel;
+            var panel = e as UiPanel;
             var container = e as UiContainer;
             var scrollView = e as UiScrollView;
+            var inputTextBox = e as UiInputTextBox;
 
-            TextRow("Name", () => NameOf(e), s =>
+            var editableText = e as IUiEditor_TextInput;
+            var corners = e as IUiEditor_Corners;
+
+            TextRow("Name", () => e.ToString(), s =>
             {
                 if(!IsIdentifier(s))
                     return "Not a valid C# identifier.";
@@ -786,6 +755,11 @@ namespace Digi.ScreenSpaceUI.Editor
                 e.Tag = s;
                 return null;
             });
+
+            if(parent != null && parent != canvas)
+            {
+                ButtonRow($"Parent: {parent.ToString()}", (b) => selected = parent, "parent");
+            }
 
             if(parent != null && parent.Layout == UiLayout.None)
             {
@@ -807,16 +781,26 @@ namespace Digi.ScreenSpaceUI.Editor
 
             Row($"<c:gray>{e.GetType().Name.Substring(2)}");
 
-            if(textInput != null)
+            if(editableText != null)
             {
-                TextRow("Text", () => textInput.Rich.Text, s =>
+                TextRow("Text", () => editableText.Label.Rich.Text, s =>
                 {
                     var errors = new List<string>();
-                    textInput.Rich.SetText(s, errors);
+                    editableText.Label.Rich.SetText(s, errors);
                     if(errors.Count > 0)
                         return string.Join("\n", errors);
                     return null;
                 });
+            }
+
+            if(corners != null)
+            {
+                //string[] names = MyEnum<UiCorners>.Values.Select(v => MyEnum<UiCorners>.GetName(v)).ToArray();
+                //CycleRow("Corners", names, () => (int)corners.Corners, i => corners.Corners = (UiCorners)i, nameof(corners.Corners));
+
+                string[] names = { "BR", "BL", "TR", "TL" };
+                int[] values = { (int)UiCorners.BottomRight, (int)UiCorners.BottomLeft, (int)UiCorners.TopRight, (int)UiCorners.TopLeft };
+                FlagsRow("Corners", values, names, () => (int)corners.Corners, (v) => corners.Corners = (UiCorners)v, nameof(corners.Corners));
             }
 
             if(container != null && scrollView == null) // skip scrollview as it handles these automatically
@@ -825,9 +809,16 @@ namespace Digi.ScreenSpaceUI.Editor
 
                 string[] names = MyEnum<UiLayout>.Values.Select(v => MyEnum<UiLayout>.GetName(v)).ToArray();
                 CycleRow("Layout", names, () => (int)container.Layout, i => container.Layout = (UiLayout)i, null);
+
                 NumberRow("Spacing", () => container.Spacing, v => container.Spacing = v, 2f);
                 NumberRow("Padding", () => container.Padding, v => container.Padding = v, 2f);
                 ToggleRow("Stretch content width\n<s:0.5>(vertical only)", () => container.StretchContentWidth, v => container.StretchContentWidth = v, null);
+            }
+
+            if(panel != null)
+            {
+                NumberRow("Cut size", () => panel.CutSize, v => panel.CutSize = (int)v, 2f, nameof(panel.CutSize));
+                ToggleRow("Draw background", () => panel.DrawBackground, (v) => panel.DrawBackground = v, nameof(panel.DrawBackground));
             }
 
             if(label != null)
@@ -842,7 +833,7 @@ namespace Digi.ScreenSpaceUI.Editor
 
             if(check != null)
             {
-                ToggleRow("Checked", () => check.Checked, v => check.Checked = v, null);
+                ToggleRow("Checked", () => check.Checked, v => check.Checked = v, nameof(check.Checked));
             }
 
             if(slider != null)
@@ -862,7 +853,21 @@ namespace Digi.ScreenSpaceUI.Editor
 
             if(image != null)
             {
-                TextRow("Material", () => image.Material.String, s => { image.Material = MyStringId.GetOrCompute(s); return null; });
+                //TextRow("Material", () => image.Material.String, s =>
+                //{
+                //    image.Material = MyStringId.GetOrCompute(s);
+                //    return null;
+                //});
+
+                ButtonRow($"Material: {image.Material.String}", (b) =>
+                {
+                    var browser = new MaterialBrowser((r) => image.Material = MyStringId.GetOrCompute(r));
+                }, nameof(image.Material), "Open");
+            }
+
+            if(inputTextBox != null)
+            {
+                ToggleRow("Multiline", () => inputTextBox.Multiline, v => inputTextBox.Multiline = v, nameof(inputTextBox.Multiline));
             }
         }
 
@@ -891,12 +896,12 @@ namespace Digi.ScreenSpaceUI.Editor
             return row;
         }
 
-        void NumberRow(string title, Func<float> get, Action<float> set, float step)
+        void NumberRow(string title, Func<float> get, Action<float> set, float step, string key = null)
         {
             UiContainer row = RowLeft(title);
-            UiButton minus = Btn("-", b => set(get() - step), 24f);
-            UiButton plus = Btn("+", b => set(get() + step), 24f);
-            UiButton value = Btn(string.Empty, b => OpenPopup("Enter " + title.ToLowerInvariant(), get().ToString("0.##", CultureInfo.InvariantCulture), s =>
+            UiButton minus = SmallButton("-", b => set(get() - step), 24f);
+            UiButton plus = SmallButton("+", b => set(get() + step), 24f);
+            UiButton value = SmallButton(string.Empty, b => OpenPopup("Enter " + title.ToLowerInvariant(), get().ToString("0.##", CultureInfo.InvariantCulture), s =>
             {
                 float f;
                 if(!float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out f))
@@ -921,13 +926,16 @@ namespace Digi.ScreenSpaceUI.Editor
                     value.Label.Text = v.ToString("0.##", CultureInfo.InvariantCulture);
                 }
             });
+
+            if(key != null)
+                rowByKey[key] = row;
         }
 
         /// <summary><paramref name="set"/> returns an error message, or null when the value was accepted.</summary>
         void TextRow(string title, Func<string> get, PopupDel set)
         {
             UiContainer row = RowLeft(title);
-            UiButton value = Btn(string.Empty, b => OpenPopup("Edit " + title.ToLowerInvariant(), get().Replace("\n", "\\n"), s => set(s.Replace("\\n", "\n"))));
+            UiButton value = SmallButton(string.Empty, b => OpenPopup("Edit " + title.ToLowerInvariant(), get().Replace("\n", "\\n"), s => set(s.Replace("\\n", "\n"))));
             value.FillParentLayout = true;
             row.Add(value);
 
@@ -952,7 +960,7 @@ namespace Digi.ScreenSpaceUI.Editor
 
         void CycleRow(string title, string[] labels, Func<int> get, Action<int> set, string key)
         {
-            UiButton button = Btn(string.Empty, b =>
+            UiButton button = SmallButton(string.Empty, b =>
             {
                 set((get() + 1) % labels.Length);
                 rowsDirty = true;
@@ -962,11 +970,51 @@ namespace Digi.ScreenSpaceUI.Editor
             if(key != null)
                 rowByKey[key] = button;
 
-            refreshers.Add(() => button.Label.Text = title + ": " + labels[get()]);
+            refreshers.Add(() => button.Label.Rich.SetText(title + ": " + labels[get()]));
         }
 
-        // ------------------------------------------------------------------ text popup
+        void ButtonRow(string label, Action<UiButton> click, string key, string tooltip = null)
+        {
+            UiButton button = SmallButton(label, click, tooltip: tooltip);
+            infoPanel.Add(button);
 
+            if(key != null)
+                rowByKey[key] = button;
+        }
+
+        public void FlagsRow(string title, int[] values, string[] names, Func<int> get, Action<int> set, string key)
+        {
+            UiContainer row = RowLeft(title);
+
+            for(int i = 0; i < values.Length; i++)
+            {
+                int index = i; // required for proper capture
+                var button = SmallButton(names[index], (b) =>
+                {
+                    int val = values[index];
+                    int flags = get();
+                    if((flags & val) != 0)
+                        set(flags & ~val);
+                    else
+                        set(flags | val);
+                    rowsDirty = true;
+                });
+                button.Size.X = button.Size.Y;
+                row.Add(button);
+
+                refreshers.Add(() =>
+                {
+                    button.Tint = (get() & values[index]) != 0 ? Color.Lime : Color.Red;
+                });
+            }
+
+            if(key != null)
+                rowByKey[key] = row;
+        }
+        #endregion
+
+        // TODO replace this popup with new UI one
+        #region text popup
         /// <summary>
         /// <paramref name="apply"/> = input string, output ERROR (use null for all ok)
         /// </summary>
@@ -1018,9 +1066,220 @@ namespace Digi.ScreenSpaceUI.Editor
             popupText.Text = RichText.Escape(popupBuffer.ToString()) + "<c:gray>_</>"
                 + (popupError != null ? "\n<c:red>" + RichText.Escape(popupError) + "</>" : string.Empty);
         }
+        #endregion
 
-        // ------------------------------------------------------------------ export
+        #region Material browser
+        class MaterialBrowser
+        {
+            UiGenericPopupScreen Screen;
+            Action<string> Submit;
 
+            string MaterialSelection;
+
+            public MaterialBrowser(Action<string> submit)
+            {
+                Vector2 imageSize = new Vector2(128, 128);
+
+                Screen = new UiGenericPopupScreen("Material Browser", UiTheme.SafeArea);
+                Submit = submit;
+
+                Screen.Panel.UsePlayerOpacity = false;
+
+                var scrollArea = new UiScrollView()
+                {
+                    Size = new Vector2(UiTheme.SafeArea.X, 300),
+                    FillParentLayout = true,
+                };
+                Screen.AddElement(scrollArea);
+                var page = scrollArea;
+
+                const string H1Markup = "<s:1.4><c:white>";
+                const string H2Markup = "<s:1.2><c:white>";
+
+                {
+                    var group = CreateGroup(H1Markup + "Transparent materials", page, forIcons: true);
+
+                    foreach(var def in MyDefinitionManager.Static.GetTransparentMaterialDefinitions())
+                    {
+                        group.Add(CreateIcon(def.Id.SubtypeName, def.Context, imageSize));
+                    }
+                }
+
+                {
+                    var group = CreateGroup(H1Markup + "GUI textures", page, forIcons: false);
+
+                    foreach(var def in MyDefinitionManager.Static.GetAllDefinitions<MyGuiTextureAtlasDefinition>())
+                    {
+                        if(def.Textures == null || def.Textures.Count == 0)
+                            continue;
+
+                        var subGroup = CreateGroup(H2Markup + def.Id.SubtypeName, group, forIcons: true);
+
+                        foreach(var texture in def.Textures)
+                        {
+                            subGroup.Add(CreateIcon(texture.Key.String, def.Context, imageSize));
+                        }
+                    }
+                }
+
+                {
+                    var group = CreateGroup(H1Markup + "LCD textures", page, forIcons: true);
+
+                    foreach(var def in MyDefinitionManager.Static.GetLCDTexturesDefinitions())
+                    {
+                        group.Add(CreateIcon(def.Id.SubtypeName, def.Context, imageSize));
+                    }
+                }
+
+                {
+                    var group = CreateGroup(H1Markup + "Definition icons", page, forIcons: false);
+
+                    string[] groupNames = { "Blocks", "Items", "Other" };
+
+                    foreach(var groupBlocksOrNot in MyDefinitionManager.Static.GetAllDefinitions().GroupBy(d =>
+                    {
+                        if(d is MyCubeBlockDefinition) return 0;
+                        else if(d is MyPhysicalItemDefinition) return 1;
+                        else return 2;
+                    }))
+                    {
+                        var subGroup = CreateGroup(H2Markup + groupNames[groupBlocksOrNot.Key], group, forIcons: false);
+
+                        foreach(var groupDefs in groupBlocksOrNot.GroupBy(d => d.Id.TypeId))
+                        {
+                            if(!groupDefs.Any(d => d.Icons != null && d.Icons.Length > 0))
+                                continue;
+
+                            var subGroup2 = CreateGroup(H2Markup + groupDefs.Key.ToString(), group, forIcons: true);
+
+                            foreach(var def in groupDefs)
+                            {
+                                if(def.Icons == null || def.Icons.Length == 0)
+                                    continue;
+
+                                subGroup2.Add(CreateIcon(def.Id.ToString(), def.Context, imageSize));
+                            }
+                        }
+                    }
+                }
+
+                Screen.Root.Update();
+
+                Screen.Open();
+                Screen.OnSubmit += Screen_OnSubmit;
+                Screen.OnCancel += Screen_OnCancel;
+                Screen.OnUpdate += Screen_OnUpdate;
+            }
+
+            bool Screen_OnCancel()
+            {
+                return true;
+            }
+
+            bool Screen_OnSubmit()
+            {
+                if(MaterialSelection != null)
+                {
+                    Submit?.Invoke(MaterialSelection);
+                    return true;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            void Screen_OnUpdate()
+            {
+                string mat = Screen?.Root?.SelectedElement?.Tag as string;
+                if(mat != null && MaterialSelection != mat)
+                {
+                    MaterialSelection = mat;
+                }
+            }
+
+            static UiContainer CreateGroup(string title, UiContainer addTo, bool forIcons)
+            {
+                var panel = new UiPanel(title);
+                addTo.Add(panel);
+                panel.Size.X = UiTheme.SafeArea.X;
+                panel.Background = Color.Darken(UiTheme.PanelFill, 0.2f);
+
+                if(forIcons)
+                {
+                    panel.Layout = UiLayout.Horizontal;
+                    panel.FitHeight = true;
+                    panel.Wrap = true;
+                }
+                else
+                {
+                    panel.Layout = UiLayout.Vertical;
+                    panel.FitHeight = true;
+                }
+                return panel;
+
+                /*
+                addTo.Add(new UiSeparator());
+                addTo.Add(new UiLabel(title) { Align = TextAlignment.CENTER });
+
+                var container = new UiContainer()
+                {
+                    Size = new Vector2(UiTheme.SafeArea.X, 30),
+                    Layout = UiLayout.Horizontal,
+                    FitHeight = true,
+                    Wrap = true,
+                };
+                addTo.Add(container);
+                return container;
+                */
+            }
+
+            static UiContainer CreateIcon(string material, MyModContext context, Vector2 imageSize)
+            {
+                MyStringId matId = MyStringId.GetOrCompute(material);
+                Vector2 textureSize = MyScreenSpaceSprite.GetTextureSize(matId);
+                float aspectRatio = textureSize.X / textureSize.Y;
+
+                Vector2 spriteSize = imageSize;
+                if(aspectRatio > 1)
+                    spriteSize.Y /= aspectRatio;
+                else if(aspectRatio < 1)
+                    spriteSize.X *= aspectRatio;
+
+                var box = new UiContainer()
+                {
+                    Layout = UiLayout.Vertical,
+                    FitHeight = true,
+                    Size = Vector2.Max(spriteSize, imageSize / 2),
+                };
+
+                var img = new UiImage(material, spriteSize.X, spriteSize.Y);
+                var text = new UiLabel()
+                {
+                    Align = TextAlignment.CENTER,
+                    Wrap = true,
+                    WrapSplitWords = true,
+                    AutoSize = true,
+                    Scale = 0.6f,
+                };
+                text.Size.X = img.Size.X;
+                text.Rich.SetText($"{material}\n<s:0.5>{textureSize.X:0}x{textureSize.Y:0}");
+                box.Add(img);
+                box.Add(text);
+
+                box.Tag = material;
+                box.BlocksMouse = true;
+
+                box.Tooltip = $"Resolution: {textureSize.X:0}x{textureSize.Y:0}" +
+                              $"\nFile: {(context?.CurrentFile ?? "(unknown)")}" +
+                              $"\nMod: {(context == null ? "(null context)" : context.IsBaseGame ? "(basegame)" : $"{context.ModItem.FriendlyName ?? context.ModItem.Name} ({context.ModItem.PublishedFileId})")}";
+
+                return box;
+            }
+        }
+        #endregion
+
+        #region Export
         void ExportToFile()
         {
             string code = BuildCode();
@@ -1055,8 +1314,8 @@ namespace Digi.ScreenSpaceUI.Editor
         /// <summary>Only writes what the layout engine will actually read: positions in free containers, sizes on axes nothing else controls.</summary>
         void ExportElement(UiElementBase e, string parentVar, UiContainer parent)
         {
-            string name = NameOf(e);
-            UiLabel text = TextOf(e);
+            string varName = (e.Tag as string) ?? e.GetType().Name;
+            var editableText = e as IUiEditor_TextInput;
             var label = e as UiLabel;
             var check = e as UiCheckBox;
             var slider = e as UiSlider;
@@ -1066,79 +1325,79 @@ namespace Digi.ScreenSpaceUI.Editor
             bool plain = container != null && !(e is UiScrollView);
 
             string args = string.Empty;
-            if(text != null && progress == null && !string.IsNullOrEmpty(text.Rich.Text)) args = CodeQuotes(text.Rich.Text);
+            if(editableText != null && progress == null && !string.IsNullOrEmpty(editableText.Label.Rich.Text)) args = CodeQuotes(editableText.Label.Rich.Text);
             if(check != null && check.Checked) args += ", true";
             if(slider != null) args = CodeFloat(slider.Min) + ", " + CodeFloat(slider.Max) + ", " + CodeFloat(slider.Value);
             if(image != null) args = CodeQuotes(image.Material.String) + ", " + CodeFloat(image.Size.X) + ", " + CodeFloat(image.Size.Y);
 
-            exportSB.Append("var ").Append(name).Append(" = new ").Append(e.GetType().Name).Append('(').Append(args).Append(");\n");
-            if(!exportedNames.Add(name))
+            exportSB.Append("var ").Append(varName).Append(" = new ").Append(e.GetType().Name).Append('(').Append(args).Append(");\n");
+            if(!exportedNames.Add(varName))
                 exportSB.Append("// ^ DUPLICATE NAME, rename it in the editor\n");
 
             if(parent.Layout == UiLayout.None)
-                CodeLine(name, $"{nameof(label.Position)} = new Vector2(" + CodeFloat(e.Position.X) + ", " + CodeFloat(e.Position.Y) + ")");
+                CodeLine(varName, $"{nameof(label.Position)} = new Vector2(" + CodeFloat(e.Position.X) + ", " + CodeFloat(e.Position.Y) + ")");
 
             if(image == null) // an image carries its size in the constructor
             {
                 Restrict rx, ry;
                 Restrictions(e, out rx, out ry);
 
-                if(rx == Restrict.None && ry == Restrict.None) CodeLine(name, $"{nameof(label.Size)} = new Vector2(" + CodeFloat(e.Size.X) + ", " + CodeFloat(e.Size.Y) + ")");
-                else if(rx == Restrict.None) CodeLine(name, $"{nameof(label.Size)}.X = " + CodeFloat(e.Size.X));
-                else if(ry == Restrict.None) CodeLine(name, $"{nameof(label.Size)}.Y = " + CodeFloat(e.Size.Y));
+                if(rx == Restrict.None && ry == Restrict.None) CodeLine(varName, $"{nameof(label.Size)} = new Vector2(" + CodeFloat(e.Size.X) + ", " + CodeFloat(e.Size.Y) + ")");
+                else if(rx == Restrict.None) CodeLine(varName, $"{nameof(label.Size)}.X = " + CodeFloat(e.Size.X));
+                else if(ry == Restrict.None) CodeLine(varName, $"{nameof(label.Size)}.Y = " + CodeFloat(e.Size.Y));
             }
 
-            if(e.FillParentLayout) CodeLine(name, $"{nameof(label.FillParentLayout)} = true");
+            if(e.FillParentLayout) CodeLine(varName, $"{nameof(label.FillParentLayout)} = true");
 
             if(label != null)
             {
-                if(label.Wrap) CodeLine(name, $"{nameof(label.Wrap)} = true");
-                if(!label.AutoSize) CodeLine(name, $"{nameof(label.AutoSize)} = false");
-                if(label.VerticalCenter) CodeLine(name, $"{nameof(label.VerticalCenter)} = true");
-                if(label.Align != TextAlignment.LEFT) CodeLine(name, $"{nameof(label.Align)} = {nameof(TextAlignment)}.{label.Align}");
+                if(label.Wrap) CodeLine(varName, $"{nameof(label.Wrap)} = true");
+                if(!label.AutoSize) CodeLine(varName, $"{nameof(label.AutoSize)} = false");
+                if(label.VerticalCenter) CodeLine(varName, $"{nameof(label.VerticalCenter)} = true");
+                if(label.Align != TextAlignment.LEFT) CodeLine(varName, $"{nameof(label.Align)} = {nameof(TextAlignment)}.{label.Align}");
             }
 
             if(slider != null)
             {
                 if(slider.Step > 0f)
-                    CodeLine(name, $"{nameof(slider.Step)} = " + CodeFloat(slider.Step));
+                    CodeLine(varName, $"{nameof(slider.Step)} = " + CodeFloat(slider.Step));
 
                 if(slider.ShowValue)
                 {
-                    CodeLine(name, $"{nameof(slider.ShowValue)} = true");
-                    CodeLine(name, $"{nameof(slider.ValueFormat)} = " + CodeQuotes(slider.ValueFormat));
+                    CodeLine(varName, $"{nameof(slider.ShowValue)} = true");
+                    CodeLine(varName, $"{nameof(slider.ValueFormat)} = " + CodeQuotes(slider.ValueFormat));
                 }
             }
 
             if(progress != null)
             {
                 if(progress.Value != 0f)
-                    CodeLine(name, $"{nameof(progress.Value)} = " + CodeFloat(progress.Value));
+                    CodeLine(varName, $"{nameof(progress.Value)} = " + CodeFloat(progress.Value));
 
-                if(text.Rich.Text.Length > 0)
-                    CodeLine(name, $"{nameof(progress.Label)}.Rich.SetText({CodeQuotes(text.Rich.Text)})");
+                if(editableText.Label.Rich.Text.Length > 0)
+                    CodeLine(varName, $"{nameof(progress.Label)}.Label.Rich.SetText({CodeQuotes(editableText.Label.Rich.Text)})");
             }
 
             if(plain)
             {
                 var panel = e as UiPanel;
                 if(panel != null && !string.IsNullOrEmpty(panel.TitleLabel.Rich.Text))
-                    CodeLine(name, $"{nameof(panel.TitleLabel)}.Rich.SetText({CodeQuotes(panel.TitleLabel.Rich.Text)})");
+                    CodeLine(varName, $"{nameof(panel.TitleLabel)}.Rich.SetText({CodeQuotes(panel.TitleLabel.Rich.Text)})");
 
                 if(panel != null || container.Layout != UiLayout.None)
-                    CodeLine(name, $"{nameof(container.Layout)} = {nameof(UiLayout)}.{container.Layout}");
+                    CodeLine(varName, $"{nameof(container.Layout)} = {nameof(UiLayout)}.{container.Layout}");
 
                 if(container.Layout != UiLayout.None)
                 {
-                    CodeLine(name, $"{nameof(container.Spacing)} = " + CodeFloat(container.Spacing));
-                    CodeLine(name, $"{nameof(container.Padding)} = " + CodeFloat(container.Padding));
+                    CodeLine(varName, $"{nameof(container.Spacing)} = " + CodeFloat(container.Spacing));
+                    CodeLine(varName, $"{nameof(container.Padding)} = " + CodeFloat(container.Padding));
                 }
 
-                if(container.FitHeight) CodeLine(name, $"{nameof(container.FitHeight)} = true");
-                if(!container.StretchContentWidth) CodeLine(name, $"{nameof(container.StretchContentWidth)} = false");
+                if(container.FitHeight) CodeLine(varName, $"{nameof(container.FitHeight)} = true");
+                if(!container.StretchContentWidth) CodeLine(varName, $"{nameof(container.StretchContentWidth)} = false");
             }
 
-            exportSB.Append(parentVar).Append(".Add(").Append(name).Append(");\n\n");
+            exportSB.Append(parentVar).Append(".Add(").Append(varName).Append(");\n\n");
 
             var scrollView = e as UiScrollView;
             if(scrollView != null)
@@ -1147,14 +1406,14 @@ namespace Digi.ScreenSpaceUI.Editor
 
                 foreach(UiElementBase c in scrollView.Content.Children)
                 {
-                    ExportElement(c, name + ".Content", scrollView.Content);
+                    ExportElement(c, varName + ".Content", scrollView.Content);
                 }
             }
 
             if(plain)
             {
                 for(int i = 0; i < container.Children.Count; i++)
-                    ExportElement(container.Children[i], name, container);
+                    ExportElement(container.Children[i], varName, container);
             }
         }
 
@@ -1177,6 +1436,7 @@ namespace Digi.ScreenSpaceUI.Editor
         {
             exportSB.Append(name).Append('.').Append(rest).Append(";\n");
         }
+        #endregion
     }
 
     /// <summary>Open while editing: it is what shows the mouse cursor and keeps clicks from reaching the game.</summary>
@@ -1195,7 +1455,14 @@ namespace Digi.ScreenSpaceUI.Editor
 
         protected override bool OnCancelling()
         {
-            OnManualClose?.Invoke();
+            try
+            {
+                OnManualClose?.Invoke();
+            }
+            catch(Exception e)
+            {
+                UiCore.Error(e.ToString());
+            }
             return true;
         }
     }
