@@ -35,7 +35,7 @@ namespace Digi.BuildInfo.Systems
         /// <summary>
         /// List of currently seen screens
         /// </summary>
-        public ListReader<string> Screens { get; }
+        public readonly ListReader<string> Screens;
         readonly List<string> _screens = new List<string>();
 
         public delegate void ScreenDel(string screenName);
@@ -59,8 +59,7 @@ namespace Digi.BuildInfo.Systems
         public GUIMonitor(BuildInfoMod main) : base(main)
         {
             Screens = new ListReader<string>(_screens);
-
-            UpdateMethods = UpdateFlags.UPDATE_AFTER_SIM;
+            UpdateMethods = UpdateFlags.UPDATE_INPUT;
         }
 
         public override void RegisterComponent()
@@ -127,9 +126,12 @@ namespace Digi.BuildInfo.Systems
                 if(name.Contains("GuiScreenHudSpace"))
                     return; // ignore HUD as it's not actually a screen
 
+                // seems some UI things don't trigger this event, like for:
+                // MyGuiScreenMainMenu/MyGuiScreenOptionsSpace/MyGuiScreenOptionsDisplay/MyGuiScreenMessageBox
+                // the MyGuiScreenMessageBox never gets removed, then MyGuiScreenOptionsDisplay gets removed and triggers this "error"
                 if(LogEvents && name != "MyGuiScreenLoading" && (Screens.Count == 0 || Screens[Screens.Count - 1] != name))
                 {
-                    Log.Error($"{GetType().Name}: Other screen ({name}) got removed before the last one! list={string.Join("/", Screens)}");
+                    Log.Error($"{GetType().Name}: {name} got removed but it wasn't the last one added! list={string.Join("/", Screens)}");
                 }
 
                 _screens.Remove(name);
@@ -171,7 +173,7 @@ namespace Digi.BuildInfo.Systems
         }
 
         string LastScreen;
-        public override void UpdateAfterSim(int tick)
+        public override void UpdateInput(bool anyKeyOrMouse, bool inMenu, bool paused)
         {
             string activeScreen = MyAPIGateway.Gui.ActiveGamePlayScreen;
             if(activeScreen != LastScreen)
@@ -185,14 +187,20 @@ namespace Digi.BuildInfo.Systems
             }
         }
 
-        Vector2I LastScreenResolution;
+        Vector2I LastRenderResolution;
+        Vector2I LastWindowResolution;
         void RefreshScreenInfo()
         {
-            Vector2I screenSize = Vector2I.Round(MyAPIGateway.Session.Camera.ViewportSize);
-            if(LastScreenResolution != screenSize)
+            Vector2I renderSize = Vector2I.Round(MyAPIGateway.Session.Camera.ViewportSize);
+            Vector2I windowSize = Vector2I.Round(MyAPIGateway.Input.GetMouseAreaSize());
+            bool renderChanged = LastRenderResolution != renderSize;
+            bool windowChanged = LastWindowResolution != windowSize;
+            if(renderChanged | windowChanged)
             {
-                var prev = LastScreenResolution;
-                LastScreenResolution = screenSize;
+                var prevRender = LastRenderResolution;
+                var prevWindow = LastWindowResolution;
+                LastRenderResolution = renderSize;
+                LastWindowResolution = windowSize;
                 ResolutionChanged?.Invoke();
 
                 IMyConfig cfg = MyAPIGateway.Session.Config;
@@ -201,19 +209,27 @@ namespace Digi.BuildInfo.Systems
 
                 StringBuilder sb = new StringBuilder(512);
 
-                if(prev != Vector2I.Zero)
-                    sb.Append("Resolution changed (").Append(prev).Append(" -> ").Append(screenSize).Append("):");
+                if(prevRender == Vector2I.Zero)
+                {
+                    sb.Append("Resolution data").AppendLine();
+                }
                 else
-                    sb.Append("Resolution data:");
+                {
+                    if(renderChanged)
+                        sb.Append("Render resolution changed (").Append(prevRender).Append(" -> ").Append(renderSize).Append(")").AppendLine();
 
-                sb.AppendLine().Append("Camera.ViewportSize = ").Append(viewport.X).Append(" x ").Append(viewport.Y);
+                    if(windowChanged)
+                        sb.Append("Window resolution changed (").Append(prevWindow).Append(" -> ").Append(windowSize).Append(")").AppendLine();
+                }
+
+                sb.Append("Camera.ViewportSize (render) = ").Append(viewport.X).Append(" x ").Append(viewport.Y);
+                sb.AppendLine().Append("Input.GetMouseAreaSize() (window) = ").Append(mouseArea.X).Append(" x ").Append(mouseArea.Y);
                 sb.AppendLine().Append("Config.Screen = ");
                 if(cfg != null)
                     sb.Append(cfg.ScreenWidth?.ToString() ?? "W NULL").Append(" x ").Append(cfg.ScreenHeight?.ToString() ?? "H NULL");
                 else
                     sb.Append("Config is NULL");
-                sb.AppendLine().Append("Input.GetMouseAreaSize() = ").Append(mouseArea.X).Append(" x ").Append(mouseArea.Y);
-                sb.AppendLine().Append("GetSafeGuiArea = ").Append(MyScreenSpace.GetSafeGuiArea());
+                sb.AppendLine().Append("GetSafeGuiArea = ").Append(MyScreenSpace.GetSafeGuiArea().ToString());
 
                 Log.Info(sb.ToString());
             }
