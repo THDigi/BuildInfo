@@ -22,9 +22,7 @@ namespace Digi.ComponentLib
             }
             catch(Exception e)
             {
-                Log.Error(e);
-                UnloadData();
-                throw new Exception("Error in mod loading, see above exceptions.");
+                ModCrash.Throw(ModContext, e, schedule: true);
             }
         }
 
@@ -37,9 +35,7 @@ namespace Digi.ComponentLib
             }
             catch(Exception e)
             {
-                Log.Error(e);
-                UnloadData();
-                throw new Exception("Error in mod loading, see above exceptions.");
+                ModCrash.Throw(ModContext, e);
             }
         }
 
@@ -52,8 +48,7 @@ namespace Digi.ComponentLib
             }
             catch(Exception e)
             {
-                Log.Error(e);
-                throw new Exception("Error in mod unloading, see above exceptions.");
+                ModCrash.Throw(ModContext, e);
             }
 
             Log.Close();
