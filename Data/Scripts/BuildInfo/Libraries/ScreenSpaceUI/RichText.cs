@@ -11,72 +11,14 @@ using VRageMath;
 namespace Digi.ScreenSpaceUI
 {
     /// <summary>
-    /// Rich text for the screen-space API: colours, fonts, sizes, underline, clickable links and inline sprites.
-    /// <para><b>MARKUP</b></para>
-    /// <list type="table">
-    ///   <listheader>
-    ///     <term>Tag</term>
-    ///     <description>Effect</description>
-    ///   </listheader>
-    ///   <item>
-    ///     <term><c>&lt;c:red&gt;</c> <c>&lt;c:FF8800&gt;</c> <c>&lt;c:#FF880080&gt;</c></term>
-    ///     <description>Colour: name, RRGGBB / RRGGBBAA hex, or decimal R,G,B / R,G,B,A (e.g. <c>&lt;c:255,128,55&gt;</c>)</description>
-    ///   </item>
-    ///   <item>
-    ///     <term><c>&lt;f:Blue&gt;</c></term>
-    ///     <description>Font definition subtype id</description>
-    ///   </item>
-    ///   <item>
-    ///     <term><c>&lt;s:1.5&gt;</c></term>
-    ///     <description>Size multiplier of the default scale</description>
-    ///   </item>
-    ///   <item>
-    ///     <term><c>&lt;u&gt;</c></term>
-    ///     <description>Underline</description>
-    ///   </item>
-    ///   <item>
-    ///     <term><c>&lt;link:id&gt;</c></term>
-    ///     <description>Clickable run, reports "id"</description>
-    ///   </item>
-    ///   <item>
-    ///     <term><c>&lt;/&gt;</c></term>
-    ///     <description>Closes the most recently opened tag (so tags nest)</description>
-    ///   </item>
-    ///   <item>
-    ///     <term><c>&lt;sprite:Material&gt;</c></term>
-    ///     <description>Inline sprite, one line high</description>
-    ///   </item>
-    ///   <item>
-    ///     <term><c>&lt;sprite:Material:2&gt;</c></term>
-    ///     <description>2 lines wide and high</description>
-    ///   </item>
-    ///   <item>
-    ///     <term><c>&lt;sprite:Material:3:1.5&gt;</c></term>
-    ///     <description>3 lines wide, 1.5 high</description>
-    ///   </item>
-    ///   <item>
-    ///     <term><c>&lt;&lt;</c></term>
-    ///     <description>A literal <c>&lt;</c></description>
-    ///   </item>
-    /// </list>
-    /// <para>
-    /// Line breaks are plain <c>\n</c> (<c>\r</c> is ignored).
-    /// Wrap dynamic text in <see cref="RichText.Escape"/> before inserting it into markup.
-    /// </para>
-    /// <para>
-    /// <b>ERRORS:</b> <see cref="SetText"/> never throws; anything it could not honour is described in the list you pass
-    /// ("Line 2, col 14: unknown tag: 'foo'"). The offending <c>&lt;...&gt;</c> is then shown as plain text.
-    /// </para>
-    /// <para>
-    /// <b>UNITS:</b> <see cref="Layout"/> and <see cref="LayoutSize"/> are in layout units (1 unit = 1 px of a 1080p screen, scaled by <see cref="UiTheme.Scale"/>).
-    /// <see cref="Draw"/> / <see cref="HitTestLink"/> take window pixels, because that is where the text really ends up.
-    /// </para>
-    /// <para>
-    /// <b>ALLOCATIONS:</b> Text is never copied while parsing, laying out or measuring (runs and words are <c>StringSegments</c>
-    /// of <see cref="Text"/>). A word's string is created once, the first time it is drawn, and kept until the <see cref="RichText"/> is dropped.
-    /// Not thread safe (static scratch buffers).
-    /// </para>
+    /// Rich text for the screen-space API with markup:
+    /// &lt;c:r,g,b,a> or &lt;c:red> for coloring, &lt;s:0.5> for scale, &lt;f:monospace> for font change, 
+    /// &lt;u> for underline, &lt;link:tag> for clickable link, &lt;img:textureid> for sprites.
+    /// Then &lt;/> to close last tag or &lt;*> to close all (neither are required).
     /// </summary>
+    /// <remarks>
+    /// Not thread safe!
+    /// </remarks>
     public sealed class RichText
     {
         enum TagKind : byte
@@ -191,6 +133,7 @@ namespace Digi.ScreenSpaceUI
                     Font = MyFontEnum.White;
                 }
 
+                // resolution-sensitive, must be cleared when resolution changes
                 LineHeight = Measure(Font, "Ay", 1f).Y;
                 SpaceWidth = Measure(Font, "a a", 1f).X - Measure(Font, "aa", 1f).X;
             }
@@ -294,6 +237,12 @@ namespace Digi.ScreenSpaceUI
                     NamedColors.Add(new StringSegment(kv.Key), kv.Value);
                 }
             }
+        }
+
+        public static void OptionsExited()
+        {
+            // because this data is sensitive to resolution
+            Shared.FontCaches.Clear();
         }
 
         public static void Dispose()

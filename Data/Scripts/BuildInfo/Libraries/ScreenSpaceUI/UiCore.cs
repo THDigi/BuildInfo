@@ -38,20 +38,60 @@ namespace Digi.ScreenSpaceUI
 
         public override void LoadData()
         {
-            UiTheme.Update();
+            try
+            {
+                UiTheme.Update();
+                MyAPIGateway.Gui.GuiControlRemoved += ScreenRemoved;
+            }
+            catch(Exception e)
+            {
+                // have to force a crash here otherwise it silently breaks all the things
+                ModCrash.Throw(ModContext, e, schedule: true);
+            }
         }
 
         protected override void UnloadData()
         {
-            Info = null;
-            Error = null;
-            RichText.Dispose();
+            try // have to catch here otherwise it silently breaks other mods
+            {
+                Info = null;
+                Error = null;
+                RichText.Dispose();
+
+                MyAPIGateway.Gui.GuiControlRemoved -= ScreenRemoved;
+            }
+            catch(Exception e)
+            {
+                Error(e.ToString());
+            }
+        }
+
+        void ScreenRemoved(object screen)
+        {
+            try
+            {
+                if(screen.GetType().Name.EndsWith("ScreenOptionsSpace"))
+                {
+                    RichText.OptionsExited();
+                }
+            }
+            catch(Exception e)
+            {
+                Error(e.ToString());
+            }
         }
 
         public override void HandleInput()
         {
-            // done here because it's the earliest in the frame
-            UiTheme.Update();
+            try
+            {
+                // done here because it's the earliest in the frame
+                UiTheme.Update();
+            }
+            catch(Exception e)
+            {
+                Error(e.ToString());
+            }
         }
     }
 
