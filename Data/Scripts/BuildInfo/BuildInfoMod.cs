@@ -24,6 +24,7 @@ using Digi.ComponentLib;
 using Digi.ScreenSpaceUI;
 using Sandbox.ModAPI;
 using VRage.Game.Components;
+using VRageMath;
 using Whiplash.WeaponFramework;
 
 // TODO: compute jumpdrive obstacles and show them? ... code looks nasty xD
@@ -146,8 +147,8 @@ namespace Digi.BuildInfo
             if(IsDevMod)
             {
                 // to see errors while in GUIs and stuff, only for development.
-                Log.OnError += (msg) => DebugLog.PrintHUD(this, $"<c:red>Log ERROR:</> {msg}", log: false);
-                Log.OnInfo += (msg) => DebugLog.PrintHUD(this, $"<c:gray>Log Info: {msg}", log: false);
+                Log.OnError += (msg) => DebugLog.PrintHUD(this, new RichTextBuilder().Color(Color.Red).Text("Log ERROR: ").Text(msg).ToString(), log: false);
+                //Log.OnInfo += (msg) => DebugLog.PrintHUD(this, new RichTextBuilder().Color(Color.Gray).Text("Log info: ").Text(msg).ToString(), log: false);
             }
 
             UiCore.IsDevMode = IsDevMod;

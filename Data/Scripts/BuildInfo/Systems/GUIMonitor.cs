@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using Digi.BuildInfo.Features;
 using Digi.ComponentLib;
+using Digi.ScreenSpaceUI;
 using Sandbox.ModAPI;
 using VRage.Collections;
 using VRage.Game.ModAPI;
@@ -107,7 +108,7 @@ namespace Digi.BuildInfo.Systems
                 }
 
                 if(LogEvents)
-                    DebugLog.PrintHUD(this, $"<c:gray>GUI Added: {name}; screens={string.Join("/", Screens)}", log: true);
+                    DebugLog.PrintHUD(this, new RichTextBuilder().Color(Color.Gray).Text($"GUI Added: {name}; screens={string.Join("/", Screens)}").ToString(), log: true);
 
                 ScreenAdded?.Invoke(name);
             }
@@ -162,7 +163,7 @@ namespace Digi.BuildInfo.Systems
                 }
 
                 if(LogEvents)
-                    DebugLog.PrintHUD(this, $"<c:gray>GUI Removed: {name}; screens={string.Join("/", Screens)}", log: true);
+                    DebugLog.PrintHUD(this, new RichTextBuilder().Color(Color.Gray).Text($"GUI Removed: {name}; screens={string.Join("/", Screens)}").ToString(), log: true);
 
                 ScreenRemoved?.Invoke(name);
             }
@@ -183,7 +184,7 @@ namespace Digi.BuildInfo.Systems
                 ActiveScreenChanged?.Invoke(prev, activeScreen);
 
                 if(LogEvents)
-                    DebugLog.PrintHUD(this, $"<c:gray>ActiveScreen changed: {activeScreen ?? "(null)"}", log: true);
+                    DebugLog.PrintHUD(this, new RichTextBuilder().Color(Color.Gray).Text("ActiveScreen changed: ").Text(activeScreen ?? "(null)").ToString(), log: true);
             }
         }
 

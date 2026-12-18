@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Sandbox.ModAPI;
 using VRage.Game;
 using VRage.Game.GUI.TextPanel;
 using VRage.Game.ModAPI.Ingame.Utilities;
+using VRage.Library.Utils;
 using VRage.Utils;
 using VRageMath;
 
@@ -21,6 +23,20 @@ namespace Digi.ScreenSpaceUI
     /// </remarks>
     public sealed class RichText
     {
+        /// <summary>Shortest tags for builder</summary>
+        public struct Tag
+        {
+            public const char Color = 'c';
+            public const char Font = 'f';
+            public const char Scale = 's';
+            public const char Underline = 'u';
+            public const char Link = 'l';
+            public const char Image = 'i';
+
+            public const string CloseAll = "reset";
+            public const char CloseLast = '/';
+        }
+
         enum TagKind : byte
         {
             Color,
@@ -28,7 +44,7 @@ namespace Digi.ScreenSpaceUI
             Scale,
             Underline,
             Link,
-            Sprite,
+            Image,
         }
 
         enum ItemKind : byte
@@ -141,6 +157,8 @@ namespace Digi.ScreenSpaceUI
 
         public const char OpenSymbol = '<';
         public const char CloseSymbol = '>';
+        public const char ValueSymbol = '=';
+        public const char ArgSymbol = ',';
 
         public const string OpenSymbolStr = "<";
         public const string OpenSymbolEscaped = "<<";
@@ -169,6 +187,10 @@ namespace Digi.ScreenSpaceUI
         #endregion
 
         public bool HasLinks { get; private set; }
+
+        /// <summary>Text builder, automatically cleaned upon retrieve. Allocates a builder the first time this is used.</summary>
+        public RichTextBuilder Builder => _builder?.Start() ?? (_builder = new RichTextBuilder(this));
+        RichTextBuilder _builder;
 
         // arrays instead of lists: List<T>[i] copies the struct, an array element is accessed in place
         RichRun[] Runs = new RichRun[4];
@@ -221,16 +243,34 @@ namespace Digi.ScreenSpaceUI
 
             public SharedData()
             {
-                TagKinds.Add(new StringSegment("c"), TagKind.Color);
+                //TagKinds.Add(new StringSegment("c"), TagKind.Color);
+                //TagKinds.Add(new StringSegment("color"), TagKind.Color);
+                //TagKinds.Add(new StringSegment("f"), TagKind.Font);
+                //TagKinds.Add(new StringSegment("font"), TagKind.Font);
+                //TagKinds.Add(new StringSegment("s"), TagKind.Scale);
+                //TagKinds.Add(new StringSegment("scale"), TagKind.Scale);
+                //TagKinds.Add(new StringSegment("u"), TagKind.Underline);
+                //TagKinds.Add(new StringSegment("link"), TagKind.Link);
+                //TagKinds.Add(new StringSegment("sprite"), TagKind.Sprite);
+                //TagKinds.Add(new StringSegment("img"), TagKind.Sprite);
+
                 TagKinds.Add(new StringSegment("color"), TagKind.Color);
-                TagKinds.Add(new StringSegment("f"), TagKind.Font);
+                TagKinds.Add(new StringSegment(Tag.Color.ToString()), TagKind.Color);
+
                 TagKinds.Add(new StringSegment("font"), TagKind.Font);
-                TagKinds.Add(new StringSegment("s"), TagKind.Scale);
+                TagKinds.Add(new StringSegment(Tag.Font.ToString()), TagKind.Font);
+
                 TagKinds.Add(new StringSegment("scale"), TagKind.Scale);
-                TagKinds.Add(new StringSegment("u"), TagKind.Underline);
+                TagKinds.Add(new StringSegment(Tag.Scale.ToString()), TagKind.Scale);
+
+                //TagKinds.Add(new StringSegment("underline"), TagKind.Underline);
+                TagKinds.Add(new StringSegment(Tag.Underline.ToString()), TagKind.Underline);
+
                 TagKinds.Add(new StringSegment("link"), TagKind.Link);
-                TagKinds.Add(new StringSegment("sprite"), TagKind.Sprite);
-                TagKinds.Add(new StringSegment("img"), TagKind.Sprite);
+                TagKinds.Add(new StringSegment(Tag.Link.ToString()), TagKind.Link);
+
+                TagKinds.Add(new StringSegment("img"), TagKind.Image);
+                TagKinds.Add(new StringSegment(Tag.Image.ToString()), TagKind.Image);
 
                 foreach(var kv in ColorExtras.Names)
                 {
@@ -343,7 +383,7 @@ namespace Digi.ScreenSpaceUI
                         TextPtr close = ptr.Find(CloseSymbol);
                         if(close.IsOutOfBounds() || close.Index - ptr.Index > MaxTagLength)
                         {
-                            if(errors != null) MarkupError(errors, markup, ptr.Index, "'<' has no closing '>', shown as text (write '<<' for a literal '<')");
+                            if(errors != null) MarkupError(errors, markup, ptr.Index, $"'{OpenSymbol}' has no closing '{CloseSymbol}', shown as text (write '{OpenSymbolEscaped}' for a literal '{OpenSymbol}')");
                         }
                         else if(rt.ApplyTag(markup, new StringSegment(markup, next.Index, close.Index - next.Index), runStart, ref style, errors))
                         {
@@ -440,7 +480,7 @@ namespace Digi.ScreenSpaceUI
         {
             int tagIndex = tag.Start - 1; // position of the '<'
             StringSegment arg;
-            StringSegment name = SplitFirst(tag, ':', out arg);
+            StringSegment name = SplitFirst(tag, ValueSymbol, out arg);
 
             if(name.Length == 0)
             {
@@ -448,9 +488,18 @@ namespace Digi.ScreenSpaceUI
                 return false;
             }
 
-            if(name[0] == '/')
+            if(name.EqualsIgnoreCase(Tag.CloseAll))
             {
-                bool closeAll = name.Length > 1 && name[1] == '*';
+                Flush(markup, pendingStart, tagIndex - pendingStart, ref style);
+                while(OpenTags.Count > 0)
+                    style = OpenTags.Pop().Previous;
+                return true;
+            }
+
+            // close last only
+            if(name[0] == Tag.CloseLast)
+            {
+                bool closeAll = false; // name.Length > 1 && name[1] == '*';
 
                 if(!closeAll && name.Length > 1)
                 {
@@ -559,10 +608,10 @@ namespace Digi.ScreenSpaceUI
                     break;
                 }
 
-                case TagKind.Sprite: // not a style, it is a run of its own
+                case TagKind.Image: // not a style, it is a run of its own
                 {
                     StringSegment sizes;
-                    StringSegment material = SplitFirst(arg, ':', out sizes);
+                    StringSegment material = SplitFirst(arg, ArgSymbol, out sizes);
                     if(material.Length == 0)
                     {
                         if(errors != null) MarkupError(errors, markup, tagIndex, "sprite tag needs a material id, e.g. <sprite:Square:2>");
@@ -574,7 +623,7 @@ namespace Digi.ScreenSpaceUI
                     if(!sizes.IsEmpty)
                     {
                         StringSegment heightText;
-                        StringSegment widthText = SplitFirst(sizes, ':', out heightText);
+                        StringSegment widthText = SplitFirst(sizes, ArgSymbol, out heightText);
 
                         if(!TryParseFloat(widthText, out width) || width <= 0f)
                         {
@@ -632,14 +681,14 @@ namespace Digi.ScreenSpaceUI
 
             int[] parts = Shared.ColorParts;
 
-            if(s.IndexOf(',') >= 0) // R,G,B or R,G,B,A
+            if(s.IndexOf(ArgSymbol) >= 0) // R,G,B or R,G,B,A
             {
                 int count = 0;
                 StringSegment rest = s;
                 while(!rest.IsEmpty)
                 {
                     float value;
-                    if(count == parts.Length || !TryParseFloat(SplitFirst(rest, ',', out rest), out value) || value < 0f || value > 255f || value != Math.Floor(value))
+                    if(count == parts.Length || !TryParseFloat(SplitFirst(rest, ArgSymbol, out rest), out value) || value < 0f || value > 255f || value != Math.Floor(value))
                         return false;
 
                     parts[count++] = (int)value;

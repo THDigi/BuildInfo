@@ -687,6 +687,8 @@ namespace Digi.ScreenSpaceUI
         public readonly StringBuilder Input;
         readonly int MaxLength;
 
+        RichTextBuilder Builder = new RichTextBuilder();
+
         int Blinker = 0;
 
         public UiInputTextBox(string initialValue = null, int inputMaxLength = 128)
@@ -758,8 +760,14 @@ namespace Digi.ScreenSpaceUI
 
                 if(textInput.Count > 0 || Blinker > 20)
                 {
-                    string blinkerStr = (Blinker > 20 ? "<c:gray>_" : "<c:transparent>_");
-                    Text.Rich.SetText(RichText.Escape(Input.ToString()) + blinkerStr);
+                    Builder.Start();
+                    Builder.TextEscaped(Input);
+                    if(Blinker > 20)
+                        Builder.Color(Color.Gray);
+                    else
+                        Builder.Color(Color.Transparent);
+                    Builder.Text('_');
+                    Builder.Finish(Text.Rich);
                 }
             }
             else // inactive or unselected

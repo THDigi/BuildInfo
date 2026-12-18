@@ -140,7 +140,7 @@ namespace Digi.ScreenSpaceUI.Editor
 
             toolbox.Add(new UiSeparator());
             toolbox.Add(SmallButton("Select parent", b => { if(selected != null && selected.Parent != canvas) selected = selected.Parent; }));
-            toolbox.Add(SmallButton("Delete (<c:yellow>del</>)", b => Delete()));
+            toolbox.Add(SmallButton(new RichTextBuilder().Text("Delete (").Color(Color.Yellow).Text("del").Text(")").ToString(), b => Delete()));
             toolbox.Add(SmallButton("Delete all", b => DeleteAll()));
             toolbox.Add(SmallButton("Export to file", b => ExportToFile()));
             toolbox.Add(SmallButton("Export to clipboard", b => ExportToClipboard()));
@@ -315,7 +315,8 @@ namespace Digi.ScreenSpaceUI.Editor
 
         void SetStatus(string message)
         {
-            status.Rich.SetText("<c:gray>" + RichText.Escape(message) + "</>");
+            using(var rtb = status.Rich.Builder)
+                rtb.Color(Color.Gray).TextEscaped(message);
         }
 
         void UpdateTree()
@@ -724,11 +725,16 @@ namespace Digi.ScreenSpaceUI.Editor
 
             if(e == null)
             {
-                header.Text = "<c:gray>Nothing selected. Click an element, or add one with the + buttons.</>";
+                using(var rtb = header.Rich.Builder)
+                    rtb.Color(Color.Gray).Text("Nothing selected. Click an element, or add one with the + buttons.");
                 return;
             }
 
-            refreshers.Add(() => header.Text = "<c:88CCFF>" + RichText.Escape(e.ToString()) + "</> (" + e.GetType().Name + ")");
+            refreshers.Add(() =>
+            {
+                using(var rtb = header.Rich.Builder)
+                    rtb.Color(new Color(136, 204, 255)).TextEscaped(e.ToString()).CloseLast().Text($"({e.GetType().Name})");
+            });
 
             var parent = e.Parent as UiContainer;
             Restrict rx, ry;
@@ -770,16 +776,16 @@ namespace Digi.ScreenSpaceUI.Editor
             if(rx == Restrict.None)
                 NumberRow("Width", () => e.Size.X, v => e.Size.X = v, Grid);
             else
-                Row($"<c:gray>Width: {e.Size.X}");
+                Row(new RichTextBuilder().Color(Color.Gray).Text($"Width: {e.Size.X}").ToString());
 
             if(ry == Restrict.None)
                 NumberRow("Height", () => e.Size.Y, v => e.Size.Y = v, Grid);
             else
-                Row($"<c:gray>Height: {e.Size.Y}");
+                Row(new RichTextBuilder().Color(Color.Gray).Text($"Height: {e.Size.Y}").ToString());
 
             ToggleRow("Fill parent layout axis", () => e.FillParentLayout, v => e.FillParentLayout = v, "fill");
 
-            Row($"<c:gray>{e.GetType().Name.Substring(2)}");
+            Row(new RichTextBuilder().Color(Color.Gray).Text(e.GetType().Name.Substring(2)).ToString());
 
             if(editableText != null)
             {
@@ -812,7 +818,8 @@ namespace Digi.ScreenSpaceUI.Editor
 
                 NumberRow("Spacing", () => container.Spacing, v => container.Spacing = v, 2f);
                 NumberRow("Padding", () => container.Padding, v => container.Padding = v, 2f);
-                ToggleRow("Stretch content width\n<s:0.5>(vertical only)", () => container.StretchContentWidth, v => container.StretchContentWidth = v, null);
+                ToggleRow(new RichTextBuilder().Text("Stretch content width\n").Scale(0.5f).Text("(vertical only)").ToString(),
+                    () => container.StretchContentWidth, v => container.StretchContentWidth = v, null);
             }
 
             if(panel != null)
@@ -1063,8 +1070,14 @@ namespace Digi.ScreenSpaceUI.Editor
             if(input.IsNewKeyPressed(MyKeys.Enter))
                 CommitPopup();
 
-            popupText.Text = RichText.Escape(popupBuffer.ToString()) + "<c:gray>_</>"
-                + (popupError != null ? "\n<c:red>" + RichText.Escape(popupError) + "</>" : string.Empty);
+            var rtb = new RichTextBuilder(popupText.Rich);
+            rtb.TextEscaped(popupBuffer);
+            rtb.Color(Color.Gray).Text('_');
+
+            if(popupError != null)
+                rtb.CleanLine().Color(Color.Red).TextEscaped(popupError);
+
+            rtb.Finish();
         }
         #endregion
 
@@ -1093,8 +1106,9 @@ namespace Digi.ScreenSpaceUI.Editor
                 Screen.AddElement(scrollArea);
                 var page = scrollArea;
 
-                const string H1Markup = "<s:1.4><c:white>";
-                const string H2Markup = "<s:1.2><c:white>";
+                var rtb = new RichTextBuilder();
+                string H1Markup = rtb.Start().Scale(1.4f).Color(Color.White).ToString();
+                string H2Markup = rtb.Start().Scale(1.2f).Color(Color.White).ToString();
 
                 {
                     var group = CreateGroup(H1Markup + "Transparent materials", page, forIcons: true);
@@ -1263,7 +1277,11 @@ namespace Digi.ScreenSpaceUI.Editor
                     Scale = 0.6f,
                 };
                 text.Size.X = img.Size.X;
-                text.Rich.SetText($"{material}\n<s:0.5>{textureSize.X:0}x{textureSize.Y:0}");
+
+                var rtb = new RichTextBuilder(text.Rich);
+                rtb.Text(material).Line().Scale(0.5f).Number(textureSize.X, 0).Text('x').Number(textureSize.Y, 0);
+                rtb.Finish();
+
                 box.Add(img);
                 box.Add(text);
 

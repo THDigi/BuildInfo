@@ -1,5 +1,6 @@
 #if false
 using System;
+using Digi.BuildInfo.Features;
 using Sandbox.ModAPI;
 using VRage.Game.Components;
 using VRage.Input;
@@ -26,16 +27,27 @@ namespace Digi.ScreenSpaceUI.Example
             window.Size.X = 480f; // only the width; the height follows the content
             window.FitHeight = true;
             window.Spacing = 12f;
-            window.TitleLabel.Rich.SetText("<c:88CCFF>SEUi</> demo window");
+
+            using(var b = window.TitleLabel.Rich.Builder)
+                b.Color("88CCFF").Text("demo window");
+
             window.Visible = false;
             root.Add(window);
 
-            // rich text: colours, fonts, sizes, inline sprite, links
-            var label = new UiLabel("Mixed <c:red>colours</>, <f:Blue>another font</>, <s:0.7>small</> and " +
-                "<c:orange><sprite:Square:1></> an inline sprite or icon <sprite:Conveyor/LargeBlockConveyorPipeJunction>.\nSecond line with a <link:docs>link</> " +
-                "and <u>underline</>. Literal << works, and > is fine without escape.");
+            var label = new UiLabel();
+            using(var b = label.Rich.Builder)
+            {
+                b.Text("Mixed ").Color(Color.Red).Text("colors").CloseLast();
+                b.Text(", ").Font(FontsHandler.BI_Monospace).Text("another font").CloseLast();
+                b.Text(", ").Scale(0.7f).Text("small").CloseLast();
+                b.Text(" and ").Image("Square").Text("an inline sprite or icon").Image("Conveyor/LargeBlockConveyorPipeJunction");
+                b.Line().Text("Second line with a").Link("docs", "linked text")
+                    .Text(" and ").Underline("underlined text")
+                    .Text(". Literal << works and > is fine without escape.");
+            }
+
             label.Wrap = true;
-            label.LinkClicked += (l, id) => SetStatus("Link clicked: " + RichText.Escape(id));
+            label.LinkClicked += (l, id) => SetStatus($"Link clicked: {id}");
             window.Add(label);
 
             window.Add(new UiSeparator());
@@ -46,7 +58,7 @@ namespace Digi.ScreenSpaceUI.Example
             buttons.FitHeight = true;
             var b1 = new UiButton("Click me", "some helpful message", OnButton);
             b1.FillParentLayout = true;
-            var b2 = new UiButton("<c:yellow>Second</>");
+            var b2 = new UiButton(new RichTextBuilder().Color(Color.Yellow).Text("Second").ToString());
             b2.FillParentLayout = true;
             b2.Tooltip = "tooltip? yes.";
             b2.Click += b => SetStatus("Second button");
@@ -63,7 +75,7 @@ namespace Digi.ScreenSpaceUI.Example
             var name = new UiLabel("Volume");
             name.Wrap = true;                   // width comes from Size.X, giving a fixed label column
             name.Size.X = 150f;
-            slider = new UiSlider(0f, 100f, 40f, s => SetStatus("Slider = " + s.Value));
+            slider = new UiSlider(0f, 100f, 40f, s => SetStatus($"Slider = {s.Value}"));
             slider.Step = 1f;
             slider.ShowValue = true;
             slider.ValueFormat = "0'%'";
@@ -75,7 +87,9 @@ namespace Digi.ScreenSpaceUI.Example
             progress = new UiProgressBar();
             window.Add(progress);
 
-            status = new UiLabel("<c:gray>Status: idle</>");
+            status = new UiLabel();
+            using(var b = status.Rich.Builder)
+                b.Color(Color.Gray).Text("Status: idle");
             window.Add(status);
 
             // scroll view: a fixed height, the rows inside stack automatically
@@ -85,8 +99,17 @@ namespace Digi.ScreenSpaceUI.Example
             for(int i = 1; i <= 25; i++)
             {
                 int n = i;
-                if(i % 5 == 0) content.Add(new UiButton("Row " + i + " (button)", null, b => SetStatus("Row " + n)));
-                else content.Add(new UiLabel("Row <c:88CCFF>" + i + "</> - scroll with the wheel or drag the bar"));
+                if(i % 5 == 0)
+                {
+                    content.Add(new UiButton("Row " + i + " (button)", null, b => SetStatus("Row " + n)));
+                }
+                else
+                {
+                    var l = new UiLabel();
+                    using(var b = l.Rich.Builder)
+                        b.Text("Row ").Color("88CCFF").Number(i).CloseLast().Text(" - scroll with the wheel or drag the bar");
+                    content.Add(l);
+                }
             }
             window.Add(list);
         }
@@ -94,12 +117,15 @@ namespace Digi.ScreenSpaceUI.Example
         void OnButton(UiButton b)
         {
             clicks++;
-            SetStatus("Clicked " + clicks + " time(s)");
+            SetStatus($"Clicked {clicks} time(s)");
         }
 
-        void SetStatus(string markup)
+        /// <summary></summary>
+        /// <param name="text">Text is automatically escaped for markup</param>
+        void SetStatus(string text)
         {
-            status.Rich.SetText("<c:gray>Status:</> " + markup);
+            using(var b = status.Rich.Builder)
+                b.Color(Color.Gray).Text("Status: ").CloseLast().TextEscaped(text);
         }
 
         // bad example...

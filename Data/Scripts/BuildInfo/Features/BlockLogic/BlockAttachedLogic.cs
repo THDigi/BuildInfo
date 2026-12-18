@@ -2,10 +2,12 @@
 using System.Collections.Generic;
 using Digi.BuildInfo.Systems;
 using Digi.ComponentLib;
+using Digi.ScreenSpaceUI;
 using Sandbox.Common.ObjectBuilders;
 using VRage.Game.ModAPI;
 using VRage.ModAPI;
 using VRage.ObjectBuilders;
+using VRageMath;
 
 namespace Digi.BuildInfo.Features.BlockLogic
 {
@@ -157,7 +159,7 @@ namespace Digi.BuildInfo.Features.BlockLogic
                 if(Host.Tracked.TryGetValue(block, out logic))
                 {
                     if(DebugMode)
-                        DebugLog.PrintHUD(this, $"{block.BlockDefinition} <c:red>re-added!", log: true);
+                        DebugLog.PrintHUD(this, new RichTextBuilder().DefId(block.BlockDefinition).Color(Color.Red).Text(" re-added!").ToString(), log: true);
 
                     logic.ReAdded();
                     return;

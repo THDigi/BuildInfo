@@ -64,7 +64,7 @@ namespace Digi.BuildInfo.Features.ChatCommands
             "\n" +
             "\n  You can also use textAPI's formatting:" +
             "\n    <color=red> or <color=255,0,0> (no end tag)." +
-            "\n    <i> and </i> for italicized text." +
+            //"\n    <i> and </i> for italicized text." +
             "\n  Max line 128 chars including formatting, and multilines are removed." +
             "\n  NOTE: if non-ini things need to also be in CustomData then add ini at the top and " + ToolbarCustomLabels.IniDivider + " as the divider, parser will ignore everything after those 3 dashes.";
 

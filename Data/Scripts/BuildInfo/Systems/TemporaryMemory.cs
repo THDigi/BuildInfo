@@ -2,7 +2,9 @@
 using System.Collections.Generic;
 using Digi.BuildInfo.Features;
 using Digi.ComponentLib;
+using Digi.ScreenSpaceUI;
 using Sandbox.ModAPI;
+using VRageMath;
 using TypeExtensions = VRage.TypeExtensions; // HACK: some people have ambiguity on this, probably linux or such
 
 namespace Digi.BuildInfo.Systems
@@ -59,12 +61,12 @@ namespace Digi.BuildInfo.Systems
                     Data = Allocate.Invoke();
 
                     if(Verbose)
-                        DebugLog.PrintHUD(this, $"({TypeExtensions.PrettyName(typeof(T))}) <c:yellow>allocated!", log: true);
+                        DebugLog.PrintHUD(this, new RichTextBuilder().Text(TypeExtensions.PrettyName(typeof(T))).Color(Color.Yellow).Text(" allocated!").ToString(), log: true);
                 }
                 else
                 {
                     if(Verbose)
-                        DebugLog.PrintHUD(this, $"({TypeExtensions.PrettyName(typeof(T))}) memory life extended", log: true);
+                        DebugLog.PrintHUD(this, new RichTextBuilder().Text(TypeExtensions.PrettyName(typeof(T))).Text(" memory life extended").ToString(), log: true);
                 }
 
                 ExpiresAt = MyAPIGateway.Session.GameplayFrameCounter + (int)(Constants.TicksPerSecond * 60 * AliveForMinutes);
@@ -78,7 +80,7 @@ namespace Digi.BuildInfo.Systems
                 Data = null;
 
                 if(Verbose)
-                    DebugLog.PrintHUD(this, $"({TypeExtensions.PrettyName(typeof(T))}) <color=lime>expired", log: true);
+                    DebugLog.PrintHUD(this, new RichTextBuilder().Text(TypeExtensions.PrettyName(typeof(T))).Color(Color.Lime).Text(" expired").ToString(), log: true);
             }
         }
 
