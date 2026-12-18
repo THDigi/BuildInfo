@@ -6,7 +6,6 @@ using Digi.BuildInfo.Features.Tooltips;
 using Digi.ComponentLib;
 using Digi.ConfigLib;
 using Digi.Input;
-using Sandbox.Game;
 using Sandbox.ModAPI;
 using VRage.Input;
 using VRage.Library.Utils;

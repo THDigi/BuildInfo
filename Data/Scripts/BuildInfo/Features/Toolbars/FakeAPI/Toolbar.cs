@@ -3,7 +3,6 @@ using Digi.BuildInfo.Features.Toolbars.FakeAPI.Items;
 using Digi.BuildInfo.Utilities;
 using Digi.Input;
 using Sandbox.Common.ObjectBuilders;
-using Sandbox.Game;
 using Sandbox.ModAPI;
 using VRage;
 using VRage.Game;

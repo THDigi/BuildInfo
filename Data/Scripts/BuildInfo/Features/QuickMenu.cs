@@ -2,7 +2,6 @@
 using Digi.Input;
 using Digi.Input.Devices;
 using Sandbox.Definitions;
-using Sandbox.Game;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using VRage.Game;

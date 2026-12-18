@@ -7,7 +7,6 @@ using Digi.ComponentLib;
 using Digi.Input;
 using Digi.Input.Devices;
 using Draygo.API;
-using Sandbox.Game;
 using Sandbox.ModAPI;
 using VRage.Game;
 using VRage.Utils;

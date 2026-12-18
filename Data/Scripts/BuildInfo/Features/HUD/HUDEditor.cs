@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Linq;
 using Digi.BuildInfo.Features.HUD;
-using Digi.BuildInfo.Features.LiveData;
 using Digi.BuildInfo.Utilities;
 using Digi.ComponentLib;
 using Sandbox.Common.ObjectBuilders;

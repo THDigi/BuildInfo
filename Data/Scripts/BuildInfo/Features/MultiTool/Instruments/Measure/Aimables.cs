@@ -9,7 +9,6 @@ using VRage.Game.ModAPI;
 using VRage.ModAPI;
 using VRage.Utils;
 using VRageMath;
-using CollisionLayers = Sandbox.Engine.Physics.MyPhysics.CollisionLayers;
 using static VRageRender.MyBillboard;
 
 namespace Digi.BuildInfo.Features.MultiTool.Instruments.Measure

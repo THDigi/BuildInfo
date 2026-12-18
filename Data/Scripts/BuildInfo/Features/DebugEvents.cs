@@ -1,18 +1,10 @@
-﻿using System;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Text;
+﻿using System.Text;
 using Digi.BuildInfo.Systems;
 using Digi.BuildInfo.Utilities;
-using Digi.ComponentLib;
 using Draygo.API;
-using Sandbox.Game;
-using Sandbox.Graphics.GUI;
 using Sandbox.ModAPI;
-using VRage;
 using VRage.Game;
 using VRage.Game.ModAPI;
-using VRage.Utils;
 using VRageMath;
 using IMyControllableEntity = VRage.Game.ModAPI.Interfaces.IMyControllableEntity;
 

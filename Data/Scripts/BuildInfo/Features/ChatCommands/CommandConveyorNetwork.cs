@@ -1,10 +1,7 @@
-﻿using System.Collections.Generic;
-using System.Text;
+﻿using System.Text;
 using Digi.BuildInfo.Utilities;
 using Sandbox.ModAPI;
 using VRage.Game.ModAPI;
-using VRageMath;
-using CollisionLayers = Sandbox.Engine.Physics.MyPhysics.CollisionLayers;
 
 namespace Digi.BuildInfo.Features.ChatCommands
 {

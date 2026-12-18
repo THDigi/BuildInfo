@@ -1,5 +1,4 @@
-﻿using System;
-using System.Text;
+﻿using System.Text;
 using Sandbox.Definitions;
 using VRage.Game;
 using VRage.Utils;

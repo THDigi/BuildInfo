@@ -1,10 +1,5 @@
-﻿using System.Collections.Generic;
-using Sandbox.Definitions;
-using Sandbox.ModAPI;
-using VRage;
+﻿using Sandbox.ModAPI;
 using VRage.Game;
-using VRageMath;
-using ModId = VRage.MyTuple<string, ulong>;
 
 namespace Digi.BuildInfo.Systems
 {
