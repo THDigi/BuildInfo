@@ -4,8 +4,6 @@ using System.Text;
 using Digi.BuildInfo.Utilities;
 using Digi.BuildInfo.VanillaData;
 using Sandbox.Definitions;
-using Sandbox.Game.Components;
-using Sandbox.Game.Definitions.Components;
 using Sandbox.Game.EntityComponents;
 using Sandbox.ModAPI;
 using VRage;

@@ -5,7 +5,6 @@ using Digi.BuildInfo.Utilities;
 using Digi.ComponentLib;
 using Digi.Input;
 using Draygo.API;
-using Sandbox.Game;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using VRage.Game;

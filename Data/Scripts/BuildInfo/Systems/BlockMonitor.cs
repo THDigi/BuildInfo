@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using Digi.BuildInfo.Features;
 using Digi.BuildInfo.Utilities;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;

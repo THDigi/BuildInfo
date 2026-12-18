@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using Digi.Input;
-using Sandbox.Game;
 using Sandbox.Game.Entities.Character.Components;
 using Sandbox.ModAPI;
 using Sandbox.ModAPI.Interfaces.Terminal;

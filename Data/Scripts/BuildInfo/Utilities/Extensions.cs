@@ -1,12 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using Sandbox.Definitions;
-using VRage;
 using VRage.Collections;
 using VRage.Game;
 using VRage.Game.ModAPI;
 using VRage.ModAPI;
-using VRage.Utils;
 using VRageMath;
 
 namespace Digi.BuildInfo.Utilities

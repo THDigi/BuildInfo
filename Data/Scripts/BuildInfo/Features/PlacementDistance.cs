@@ -2,7 +2,6 @@
 using Digi.ComponentLib;
 using Digi.Input;
 using Sandbox.Definitions;
-using Sandbox.Game;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using VRage.Game;

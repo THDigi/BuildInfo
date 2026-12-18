@@ -1,8 +1,4 @@
-﻿using System.Collections.Generic;
-using System.IO;
-using Sandbox.Definitions;
-
-namespace Digi.BuildInfo.Features
+﻿namespace Digi.BuildInfo.Features
 {
     public class IconOverlays : ModComponent
     {

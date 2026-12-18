@@ -1,6 +1,5 @@
 ﻿using System;
 using VRage.ModAPI;
-using VRage.Utils;
 using VRageMath;
 
 namespace Digi.BuildInfo.Features.MultiTool.Instruments.Measure
