@@ -21,7 +21,7 @@ namespace Digi
         {
             public static TmpSession Instance;
 
-            TmpSession()
+            public TmpSession()
             {
                 Instance = this;
             }
