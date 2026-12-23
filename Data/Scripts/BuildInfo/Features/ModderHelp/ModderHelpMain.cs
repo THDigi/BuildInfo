@@ -600,6 +600,48 @@ namespace Digi.BuildInfo.Features.ModderHelp
                         continue;
                     }
                 }
+                
+                {
+                    // triggers before the above error and has the same consequences
+                    // "File does not have a proper extension: {contentFile}"
+                    const string FileNoExtension = "File does not have a proper extension:";
+                    if(error.Message.StartsWith(FileNoExtension))
+                    {
+                        string file = error.Message.Substring(FileNoExtension.Length, error.Message.Length - FileNoExtension.Length).Trim();
+
+                        var modItem = new MyObjectBuilder_Checkpoint.ModItem() { Name = error.ModName };
+                        bool existsInMod = MyAPIGateway.Utilities.FileExistsInModLocation(file, modItem);
+                        bool existsInGame = MyAPIGateway.Utilities.FileExistsInGameContent(file);
+
+                        error.Message += $"\n{AppendMsg}The game expects certain file extensions for this SBC node (check wiki which those are), and this file has no extension at all!";
+
+                        if(existsInMod)
+                        {
+                            error.Severity = TErrorSeverity.Error; // escalate for mod files only, as that's where it's breaking something
+                            error.Message += LineSignature + "Additionally, the file exists in mod folder but this issue will prevent it from being used! (escalated to error)";
+                        }
+                        else if(existsInGame)
+                        {
+                            error.Message += LineSignature + "Additionally, the file does not exist in mod folder but exists in game folder. This warning can be ignored if that's intentional.";
+                        }
+                        else
+                        {
+                            error.Severity = TErrorSeverity.Error; // escalate because the warning hides the "resource not found" error.
+                            error.Message += LineSignature + "Additionally, the file does not exist in game folder or mod folder!(escalated to error)";
+                        }
+
+                        continue;
+                    }
+                }
+
+                {
+                    if(error.Message.Equals("List of supported file extensions not found. (Internal error)"))
+                    {
+                        error.Severity = TErrorSeverity.Critical;
+                        error.Message += $"\n{AppendMsg}This is a game problem and should be bug-reported at support.keenswh.com with the exact SBC tag and definition that you're using.";
+                        continue;
+                    }
+                }
 
                 if(f11MenuAccessible)
                 {
