@@ -551,23 +551,50 @@ namespace Digi.BuildInfo.Features.ModderHelp
 
                 {
                     // https://support.keenswh.com/spaceengineers/pc/topic/49190-modding-icons-will-not-load-if-defined-as-dds-or-png-upper-case
-                    // MyDefinitionManager.ProcessContentFilePath()
+                    // MyDefinitionManager.ProcessContentFilePath() and MyDefinitionManager.ProcessPlanetGeneratorDefition()
                     // "File extension of: {contentFile} is not supported."
                     const string FileExtensionOf = "File extension of:";
                     if(error.Message.StartsWith(FileExtensionOf))
                     {
-                        error.Severity = TErrorSeverity.Error; // bump up the severity
-
                         const string Suffix = "is not supported.";
+
+                        bool isUpperCaseIssue = false;
+
                         string file = error.Message.Substring(FileExtensionOf.Length, error.Message.Length - FileExtensionOf.Length - Suffix.Length).Trim();
                         string ext = Path.GetExtension(file);
-                        for(int i = 0; i < ext.Length; i++)
+                        foreach(char c in ext)
+                            if(char.IsUpper(c))
+                                isUpperCaseIssue = true;
+
+                        var modItem = new MyObjectBuilder_Checkpoint.ModItem() { Name = error.ModName };
+                        bool existsInMod = MyAPIGateway.Utilities.FileExistsInModLocation(file, modItem);
+                        bool existsInGame = MyAPIGateway.Utilities.FileExistsInGameContent(file);
+
+                        error.Message += $"\n{AppendMsg}The game expects certain file extensions for this SBC node (check wiki which those are), and it's case-sensitive.";
+
+                        if(isUpperCaseIssue)
                         {
-                            if(char.IsUpper(ext[i]))
+                            error.Message += $"{LineSignature}The file extension contains upper-case letters, try '{ext.ToLower()}' instead.";
+
+                            if(!existsInMod && !existsInGame && ext.Equals(".mwm", StringComparison.OrdinalIgnoreCase))
                             {
-                                error.Message += $"\n{AppendMsg}The upper case letters in the extension are the issue, use '{ext.ToLower()}' instead.";
-                                break;
+                                error.Severity = TErrorSeverity.Error;
                             }
+                        }
+
+                        if(existsInMod)
+                        {
+                            error.Severity = TErrorSeverity.Error; // escalate for mod files only, as that's where it's breaking something
+                            error.Message += LineSignature + "Additionally, the file exists in mod folder but this issue will prevent it from being used! (escalated to error)";
+                        }
+                        else if(existsInGame)
+                        {
+                            error.Message += LineSignature + "Additionally, the file does not exist in mod folder but exists in game folder. This warning can be ignored if that's intentional.";
+                        }
+                        else
+                        {
+                            error.Severity = TErrorSeverity.Error; // escalate because the warning hides the "resource not found" error.
+                            error.Message += LineSignature + "Additionally, the file does not exist in game folder or mod folder! (escalated to error)";
                         }
 
                         continue;
