@@ -71,6 +71,9 @@ namespace Digi.BuildInfo.Features
         // draw ship relative direction indicator
         public override void UpdateDraw()
         {
+            if(Main.GUIMonitor.Screens.Count > 0)
+                return;
+
             IMyLargeTurretBase turret = MyAPIGateway.Session.ControlledObject as IMyLargeTurretBase;
             if(turret == null)
                 return;
