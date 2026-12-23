@@ -110,7 +110,8 @@ namespace Digi.BuildInfo.Features
 
             if(UiContainer.Visible)
             {
-                UiContainer.Draw(MyScreenSpace.GetSafeGuiArea().Position, new UiElementBase.DrawArgs(MyScreenSpaceLayer.AboveHud, 1f, 1f));
+                Vector2 winPx = UiTheme.Resolution * new Vector2(0.7516f, 0.39f);
+                UiContainer.Draw(winPx, new UiElementBase.DrawArgs(MyScreenSpaceLayer.AboveHud, 1f, 1f));
             }
         }
 
@@ -197,7 +198,6 @@ namespace Digi.BuildInfo.Features
             UiContainer.Visible = false;
             UiContainer.Size = new Vector2(250f, 200f);
             UiContainer.Layout = UiLayout.Vertical;
-            UiContainer.Position = new Vector2(1180f, UiTheme.ReferenceHeight / 2f - 120f);
 
             MainText = new UiLabel();
             MainText.Position = new Vector2(8f, 8f);

@@ -321,12 +321,11 @@ namespace Digi.ScreenSpaceUI
         /// </summary>
         public bool SetText(string markup, List<string> errors = null)
         {
-            bool inputErrors = errors != null;
-            if(!inputErrors && UiCore.IsDevMode)
-                errors = new List<string>();
-
             try
             {
+                if(UiCore.IsDevMode)
+                    errors = errors ?? new List<string>();
+
                 if(markup == null)
                     markup = string.Empty;
 
@@ -414,7 +413,7 @@ namespace Digi.ScreenSpaceUI
             }
             finally
             {
-                if(!inputErrors && errors != null && errors.Count > 0)
+                if(UiCore.IsDevMode && errors != null && errors.Count > 0)
                 {
                     UiCore.Error($"RichText parse errors:\n - {string.Join("\n - ", errors)}");
                 }
@@ -582,7 +581,7 @@ namespace Digi.ScreenSpaceUI
                     float scale;
                     if(!TryParseFloat(arg, out scale) || scale <= 0f)
                     {
-                        if(errors != null) MarkupError(errors, markup, tagIndex, "scale needs a number above 0, e.g. <s:1.5>", arg);
+                        if(errors != null) MarkupError(errors, markup, tagIndex, "scale needs a number above 0, e.g. <s=1.5>", arg);
                         return false;
                     }
 
@@ -593,6 +592,7 @@ namespace Digi.ScreenSpaceUI
                 case TagKind.Underline:
                 {
                     next.Flags |= StyleFlags.Underline;
+                    if(errors != null && arg.Length > 0) MarkupError(errors, markup, tagIndex, "underline supports no arguments, yet it received some", arg);
                     break;
                 }
 
@@ -600,7 +600,7 @@ namespace Digi.ScreenSpaceUI
                 {
                     if(arg.Length == 0)
                     {
-                        if(errors != null) MarkupError(errors, markup, tagIndex, "link tag needs an id, e.g. <link:docs>");
+                        if(errors != null) MarkupError(errors, markup, tagIndex, "link tag needs an id, e.g.: " + new RichTextBuilder().Link("example").ToString());
                         return false;
                     }
 
@@ -615,7 +615,7 @@ namespace Digi.ScreenSpaceUI
                     StringSegment material = SplitFirst(arg, ArgSymbol, out sizes);
                     if(material.Length == 0)
                     {
-                        if(errors != null) MarkupError(errors, markup, tagIndex, "sprite tag needs a material id, e.g. <sprite:Square:2>");
+                        if(errors != null) MarkupError(errors, markup, tagIndex, "sprite tag needs a material id, e.g.: " + new RichTextBuilder().Image("example").ToString());
                         return false;
                     }
 
@@ -1061,7 +1061,7 @@ namespace Digi.ScreenSpaceUI
         /// <param name="areaWidth">Width in window pixels used for CENTER / RIGHT alignment.</param>
         /// <param name="hoveredLink">Link id to draw highlighted, or null.</param>
         /// <param name="transitionAlpha">alpha multiplier for all the text, mainly used for transitions</param>
-        public void Draw(MyScreenSpaceLayer layer, Vector2 origin, TextAlignment align = TextAlignment.LEFT, float areaWidth = default(float), string hoveredLink = null, float transitionAlpha = 1f)
+        public void Draw(MyScreenSpaceLayer layer, Vector2 origin, TextAlignment align = TextAlignment.LEFT, float areaWidth = default(float), string hoveredLink = null, float transitionAlpha = 1f, bool grayscale = false)
         {
             if(!LaidOut)
                 return;
@@ -1092,8 +1092,8 @@ namespace Digi.ScreenSpaceUI
                     float x = (float)Math.Round(origin.X + offset + Items[k].X * ui);
                     float y = (float)Math.Round(origin.Y + (lineY + Items[k].Y) * ui);
 
-                    bool hasColor = (flags & StyleFlags.HasColor) != 0;
                     Color c = DefaultColor;
+                    bool hasColor = (flags & StyleFlags.HasColor) != 0;
                     if(hasColor)
                     {
                         c = runColor;
@@ -1104,6 +1104,12 @@ namespace Digi.ScreenSpaceUI
                             c = new Color(255, 255, 255, DefaultColor.A);
                         else if(link != MyStringId.NullOrEmpty)
                             c = (link == hoveredLinkId) ? LinkHoverColor : LinkColor;
+                    }
+
+                    if(grayscale)
+                    {
+                        int gray = (int)(((c.R * 0.3f) + (c.G * 0.59f) + (c.B * 0.11f)) * 0.6f); // darken at the end
+                        c = new Color(gray, gray, gray, c.A);
                     }
 
                     if(transitionAlpha < 1f)

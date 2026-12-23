@@ -1184,6 +1184,7 @@ namespace Digi.ScreenSpaceUI.Editor
                     }
                 }
 
+                //Screen.Root.Origin = MyScreenSpace.NormalizedToPixels(Vector2.Zero);
                 Screen.Root.Update();
 
                 Screen.Open();

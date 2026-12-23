@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Sandbox.Game;
 using Sandbox.ModAPI;
 using VRage.Collections;
 using VRage.Game;
@@ -114,32 +115,28 @@ namespace Digi.ScreenSpaceUI
         Horizontal
     }
 
-    /// <summary>
-    /// Values sampled from the game's Terminal / Options screens. Change any field at startup.
-    /// All sizes below are layout units (see UiCore header).
-    /// </summary>
     public static class UiTheme
     {
-        /// <summary>Window pixels. Written by <see cref="Update"/>.</summary>
+        /// <summary>Window pixels.</summary>
         public static Vector2 Resolution { get; private set; }
-        /// <summary>Full area in layout units. Written by <see cref="Update"/>.</summary>
+        /// <summary>Full area in layout units.</summary>
         public static Vector2 FullArea { get; private set; }
-        /// <summary>Safe area in layout units. Written by <see cref="Update"/>.</summary>
+        /// <summary>Safe area in layout units.</summary>
         public static Vector2 SafeArea { get; private set; }
         /// <summary>Layout units are 1 px at this safe-area height.</summary>
         public const float ReferenceHeight = 1080f;
-        /// <summary>Window pixels per layout unit. Written by <see cref="Update"/>.</summary>
+        /// <summary>Window pixels per layout unit.</summary>
         public static float Scale { get; private set; } = 1f;
-        /// <summary>BorderThickness in window pixels (at least 1). Written by <see cref="Update"/>.</summary>
+        /// <summary>BorderThickness in window pixels (at least 1).</summary>
         public static int BorderPx { get; private set; } = 1;
-        /// <summary>CutSize in window pixels. Written by <see cref="Update"/>.</summary>
+        /// <summary>CutSize in window pixels.</summary>
         public static int CutPx { get; private set; } = 10;
 
-        /// <summary>Client's UI opacity setting. Written by <see cref="Update"/>.</summary>
+        /// <summary>Client's UI opacity setting.</summary>
         public static float OpacityUI { get; private set; }
-        /// <summary>Client's Background UI opacity setting. Written by <see cref="Update"/>.</summary>
+        /// <summary>Client's Background UI opacity setting.</summary>
         public static float OpacityUIBg { get; private set; }
-        /// <summary>Client's HUD opacity setting. Written by <see cref="Update"/>.</summary>
+        /// <summary>Client's HUD opacity setting.</summary>
         public static float OpacityHUD { get; private set; }
 
         public static string Font = MyFontEnum.White;
@@ -147,7 +144,6 @@ namespace Digi.ScreenSpaceUI
         public static float TitleScale = 0.85f;
 
         public static Color Text = new Color(226, 233, 238);
-        public static Color TextDisabled = new Color(112, 126, 136);
         public static Color LinkText = new Color(120, 190, 235);
         public static Color LinkHover = new Color(200, 230, 250);
 
@@ -175,8 +171,9 @@ namespace Digi.ScreenSpaceUI
         public static Color ScrollThumb = new Color(70, 84, 96);
         public static Color ScrollThumbHover = new Color(98, 114, 126);
 
+        public static Color SoftRed = new Color(255, 69, 69);
+
         public static int BorderThickness = 1;
-        /// <summary>The game's current look is square; set a size and corners here to cut them.</summary>
         public static int CutSize = 10;
 
         public static float DefaultWidth = 200f;
@@ -195,9 +192,11 @@ namespace Digi.ScreenSpaceUI
         {
             Frame++;
             RectangleF safe = MyScreenSpace.GetSafeGuiArea();
+
+            if(safe.Height <= 0) UiCore.Error($"Safe area is invalid: {safe}");
             Scale = safe.Height > 0f ? safe.Height / ReferenceHeight : 1f;
 
-            Resolution = MyAPIGateway.Session.Camera.ViewportSize;
+            Resolution = MyAPIGateway.Session.Camera?.ViewportSize ?? Vector2.One;
             FullArea = Resolution * Scale;
             SafeArea = new Vector2(safe.Width, safe.Height);
             BorderPx = Math.Max(1, (int)Math.Round(BorderThickness * Scale));
@@ -526,6 +525,7 @@ namespace Digi.ScreenSpaceUI
         public bool BlocksMouse = true;
         /// <summary>Takes the space left over along the parent's stacking direction.</summary>
         public bool FillParentLayout;
+        /// <summary>Optional payload to store for this element.</summary>
         public object CustomData;
 
         // TODO implement tooltips properly
@@ -553,13 +553,14 @@ namespace Digi.ScreenSpaceUI
         public readonly ListReader<UiElementBase> Children;
         readonly List<UiElementBase> _children = new List<UiElementBase>();
 
-        // Written by Update / Draw / UiRoot, read by drawing and input.
         /// <summary>Enabled, and so are all parents.</summary>
         public bool Active { get; internal set; } = true;
+
         public bool Hovered { get; internal set; }
         /// <summary>Mainly useful for gamepads</summary>
         public bool Selected { get; internal set; }
         public bool Pressed { get; internal set; }
+
         /// <summary>Absolute position in window pixels, refreshed every Draw / HitTest.</summary>
         public Vector2 PositionAbs { get; private set; }
         /// <summary>Absolute rectangle in window pixels (edges are rounded, so neighbours never gap).</summary>
@@ -643,12 +644,15 @@ namespace Digi.ScreenSpaceUI
             }
         }
 
-        public virtual void Draw(Vector2 origin, DrawArgs args)
+        /// <summary></summary>
+        /// <param name="windowPxOrigin">In window pixels</param>
+        /// <param name="args"></param>
+        public virtual void Draw(Vector2 windowPxOrigin, DrawArgs args)
         {
             if(!Visible)
                 return;
 
-            Place(origin);
+            Place(windowPxOrigin);
             OnDraw(args);
 
             foreach(UiElementBase c in Children)
@@ -889,8 +893,8 @@ namespace Digi.ScreenSpaceUI
         /// <summary>Optional screen to poll for <see cref="MyModScreen.HasFocus"/> to determine if inputs should be taken.</summary>
         public MyModScreen ScreenForFocus = null;
 
-        /// <summary>Top-left of the safe GUI rectangle in window pixels; everything is placed relative to it.</summary>
-        public Vector2 Origin { get; private set; }
+        /// <summary>In window pixels!</summary>
+        public Vector2 Origin { get; set; }
 
         /// <summary>Element under the cursor, or null.</summary>
         public UiElementBase HoveredElement { get; private set; }
@@ -938,11 +942,6 @@ namespace Digi.ScreenSpaceUI
             }
 
             bool focus = ScreenForFocus?.HasFocus ?? true;
-
-            //RectangleF safe = MyScreenSpace.GetSafeGuiArea();
-            //Origin = new Vector2(safe.X, safe.Y);
-            //Size = UiTheme.SafeArea;
-
             if(focus)
             {
                 UiInput.Poll(RequireVisibleCursor);

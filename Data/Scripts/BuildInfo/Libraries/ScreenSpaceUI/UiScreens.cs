@@ -70,6 +70,7 @@ namespace Digi.ScreenSpaceUI
             {
                 try
                 {
+                    UiScreen.Root.Origin = MyScreenSpace.NormalizedToPixels(Vector2.Zero);
                     UiScreen.Root.Update();
                 }
                 catch(Exception e)
@@ -117,6 +118,7 @@ namespace Digi.ScreenSpaceUI
         public void Open()
         {
             Root.Visible = true;
+            Root.Origin = MyScreenSpace.NormalizedToPixels(Vector2.Zero);
             Root.Update();
             Screen.Open();
         }

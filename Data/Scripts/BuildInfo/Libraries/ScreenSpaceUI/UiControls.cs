@@ -93,8 +93,7 @@ namespace Digi.ScreenSpaceUI
 
             string hover = (Rich.HasLinks && Hovered && Active) ? Rich.HitTestLink(textOrigin, Rect.Width, Align, UiInput.Cursor) : null;
 
-            Rich.DefaultColor = Active ? TextColor : UiTheme.TextDisabled;
-            Rich.Draw(args.Layer, textOrigin, Align, Rect.Width, hover, args.ForegroundAlpha);
+            Rich.Draw(args.Layer, textOrigin, Align, Rect.Width, hover, args.ForegroundAlpha, grayscale: !Active);
         }
 
         public override void OnMouseUp(Vector2 p, bool inside)
@@ -138,6 +137,8 @@ namespace Digi.ScreenSpaceUI
         protected override void OnDraw(DrawArgs args)
         {
             MyScreenSpaceSprite.DrawPixels(Material, Rect, UV, UiTheme.TA(Tint, args.ForegroundAlpha), Rotation, args.Layer);
+
+            GenericSelectionDraw(args.ForegroundAlpha, args.Layer);
         }
     }
 
@@ -295,6 +296,8 @@ namespace Digi.ScreenSpaceUI
             {
                 Label.Draw(PositionAbs, args);
             }
+
+            GenericSelectionDraw(args.ForegroundAlpha, args.Layer);
         }
 
         public override void OnMouseUp(Vector2 p, bool inside)
@@ -356,6 +359,8 @@ namespace Digi.ScreenSpaceUI
             }
 
             Label.Draw(PositionAbs, args);
+
+            GenericSelectionDraw(args.ForegroundAlpha, args.Layer);
         }
 
         public override void OnMouseUp(Vector2 p, bool inside)
@@ -475,6 +480,11 @@ namespace Digi.ScreenSpaceUI
 
             if(ShowValue)
                 ValueLabel.Draw(PositionAbs, args);
+
+            if(Selected && IsVisible)
+            {
+                UiDraw.CutBorder(box, 0, UiCorners.None, 1, UiTheme.TA(UiTheme.BorderSelected, args.ForegroundAlpha), args.Layer);
+            }
         }
     }
 
@@ -608,6 +618,8 @@ namespace Digi.ScreenSpaceUI
 
             UiDraw.Fill(new Rectangle(Rect.X + inset, Rect.Y + (int)Math.Round(top * s), Math.Max(0, Rect.Width - 2 * inset),
                 (int)Math.Round(length * s)), color, args.Layer);
+
+            GenericSelectionDraw(args.ForegroundAlpha, args.Layer);
         }
     }
 
@@ -824,6 +836,8 @@ namespace Digi.ScreenSpaceUI
             {
                 Text.Draw(PositionAbs, args);
             }
+
+            GenericSelectionDraw(args.ForegroundAlpha, args.Layer);
         }
     }
 }

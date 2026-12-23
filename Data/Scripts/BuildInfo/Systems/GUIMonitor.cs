@@ -232,6 +232,9 @@ namespace Digi.BuildInfo.Systems
                     sb.Append("Config is NULL");
                 sb.AppendLine().Append("GetSafeGuiArea = ").Append(MyScreenSpace.GetSafeGuiArea().ToString());
 
+                UiTheme.Update();
+                sb.AppendLine().Append($"UiTheme.Scale = {UiTheme.Scale:0.#####}");
+
                 Log.Info(sb.ToString());
             }
         }
