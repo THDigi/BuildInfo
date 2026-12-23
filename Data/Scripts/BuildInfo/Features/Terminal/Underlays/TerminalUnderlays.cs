@@ -9,6 +9,7 @@ using Sandbox.Definitions;
 using Sandbox.ModAPI;
 using SpaceEngineers.Game.ModAPI;
 using VRage.Game;
+using VRage.Game.ModAPI;
 using VRageMath;
 
 namespace Digi.BuildInfo.Features.Terminal.Underlays
@@ -70,6 +71,9 @@ namespace Digi.BuildInfo.Features.Terminal.Underlays
         public override void UpdateDraw()
         {
             HideLabels();
+
+            if(MyAPIGateway.Gui.GetCurrentScreen != MyTerminalPageEnum.ControlPanel)
+                return;
 
             List<IMyTerminalBlock> blocks = Main.TerminalInfo.SelectedInTerminal;
             if(blocks.Count <= 0)
