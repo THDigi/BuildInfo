@@ -76,8 +76,17 @@ namespace Digi.BuildInfo.Features
                 ScreenCoordRulerH.Origin = mousePx;
                 ScreenCoordRulerV.Origin = mousePx;
 
+                Vector2 cursorNorm;
+                Vector2 cursorPx;
+                MyScreenSpace.TryGetCursorPosition(out cursorNorm);
+                MyScreenSpace.TryGetCursorPositionPixels(out cursorPx);
+
                 Vector2D pos = MenuHandler.GetMousePositionGUI();
-                ScreenCoordInfo.Hover($"{pos.X:0.######} / {pos.Y:0.######}\n{mousePx.X:0.####}px x {mousePx.Y:0.####}px\n<color=gray>Shift to cycle this box's position");
+                ScreenCoordInfo.Hover($"HudAPI: {pos.X:0.######} / {pos.Y:0.######}" +
+                    $"\nUI Mouse: {mousePx.X:0.####}px x {mousePx.Y:0.####}px" +
+                    $"\nNormalized: {cursorNorm.X:0.####} x {cursorNorm.Y:0.####}" +
+                    $"\nScreenSpace: {cursorPx.X:0.####}px x {cursorPx.Y:0.####}px" +
+                    $"\n<color=gray>Shift to cycle this box's position");
 
                 if(MyAPIGateway.Input.IsNewKeyPressed(MyKeys.Shift))
                     BoxCorner = (BoxCorner + 1) % 5;

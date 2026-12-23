@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
-using Digi.BuildInfo.Utilities;
 using VRage.Collections;
 using VRage.Game;
 using VRage.ObjectBuilders;
@@ -161,13 +160,7 @@ namespace Digi.ScreenSpaceUI
 
         public RichTextBuilder Number(float number, int round = 2)
         {
-            TmpSB.Number(number);
-            return this;
-        }
-
-        public RichTextBuilder RoundedNumber(float number, int digits)
-        {
-            TmpSB.RoundedNumber(number, digits);
+            TmpSB.Append(Math.Round(number, round));
             return this;
         }
 

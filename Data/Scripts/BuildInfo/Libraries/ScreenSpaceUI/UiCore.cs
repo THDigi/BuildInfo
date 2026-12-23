@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using Digi.BuildInfo;
 using Sandbox.ModAPI;
 using VRage.Collections;
 using VRage.Game;
 using VRage.Game.Components;
+using VRage.Input;
 using VRage.Utils;
 using VRageMath;
 
@@ -36,11 +36,11 @@ namespace Digi.ScreenSpaceUI
         internal static Action<string> Info = (msg) => MyLog.Default.Info(msg);
         internal static Action<string> Error = (msg) => MyLog.Default.Error(msg);
 
-        public override void LoadData()
+        public override void BeforeStart()
         {
             try
             {
-                UiTheme.Update();
+                UiTheme.RefreshUserConfig();
                 MyAPIGateway.Gui.GuiControlRemoved += ScreenRemoved;
             }
             catch(Exception e)
@@ -73,6 +73,7 @@ namespace Digi.ScreenSpaceUI
                 if(screen.GetType().Name.EndsWith("ScreenOptionsSpace"))
                 {
                     RichText.OptionsExited();
+                    UiTheme.RefreshUserConfig();
                 }
             }
             catch(Exception e)
@@ -119,6 +120,10 @@ namespace Digi.ScreenSpaceUI
     /// </summary>
     public static class UiTheme
     {
+        /// <summary>Window pixels. Written by <see cref="Update"/>.</summary>
+        public static Vector2 Resolution { get; private set; }
+        /// <summary>Full area in layout units. Written by <see cref="Update"/>.</summary>
+        public static Vector2 FullArea { get; private set; }
         /// <summary>Safe area in layout units. Written by <see cref="Update"/>.</summary>
         public static Vector2 SafeArea { get; private set; }
         /// <summary>Layout units are 1 px at this safe-area height.</summary>
@@ -129,6 +134,13 @@ namespace Digi.ScreenSpaceUI
         public static int BorderPx { get; private set; } = 1;
         /// <summary>CutSize in window pixels. Written by <see cref="Update"/>.</summary>
         public static int CutPx { get; private set; } = 10;
+
+        /// <summary>Client's UI opacity setting. Written by <see cref="Update"/>.</summary>
+        public static float OpacityUI { get; private set; }
+        /// <summary>Client's Background UI opacity setting. Written by <see cref="Update"/>.</summary>
+        public static float OpacityUIBg { get; private set; }
+        /// <summary>Client's HUD opacity setting. Written by <see cref="Update"/>.</summary>
+        public static float OpacityHUD { get; private set; }
 
         public static string Font = MyFontEnum.White;
         public static float TextScale = 0.8f;
@@ -144,13 +156,13 @@ namespace Digi.ScreenSpaceUI
         public static Color ListFill = new Color(41, 54, 62);
         public static Color Divider = new Color(92, 106, 118);
 
-        public static Color ButtonFill = new Color(38, 52, 62);
-        public static Color ButtonHoverFill = new Color(54, 72, 84);
-        public static Color ButtonPressedFill = new Color(88, 112, 122);
-        public static Color ButtonSelectedFill = new Color(96, 120, 128);
-        public static Color ButtonDisabledFill = new Color(30, 41, 49);
-        public static Color ButtonBorder = new Color(56, 72, 84);
-        public static Color ButtonHoverBorder = new Color(96, 118, 132);
+        public static Color ButtonFill = new Color(41, 54, 62);
+        public static Color ButtonHoverFill = new Color(60, 76, 82);
+        public static Color ButtonPressedFill = new Color(91, 115, 123);
+        public static Color ButtonSelectedFill = new Color(135, 180, 197);
+        public static Color ButtonDisabledFill = new Color(87, 127, 147, 210);
+        public static Color ButtonBorder = new Color(63, 71, 79);
+        public static Color ButtonHoverBorder = new Color(112, 117, 122);
 
         public static Color BorderSelected = new Color(142, 188, 207);
 
@@ -179,24 +191,26 @@ namespace Digi.ScreenSpaceUI
         public static float ScrollbarWidth = 24f;
         public static float WheelStep = 100f;
 
-        public static float OpacityHUD;
-        public static float OpacityUIBg;
-        public static float OpacityContent;
-
-        public static void Update()
+        internal static void Update()
         {
             Frame++;
             RectangleF safe = MyScreenSpace.GetSafeGuiArea();
             Scale = safe.Height > 0f ? safe.Height / ReferenceHeight : 1f;
+
+            Resolution = MyAPIGateway.Session.Camera.ViewportSize;
+            FullArea = Resolution * Scale;
             SafeArea = new Vector2(safe.Width, safe.Height);
             BorderPx = Math.Max(1, (int)Math.Round(BorderThickness * Scale));
             CutPx = (int)Math.Round(CutSize * Scale);
+        }
 
+        internal static void RefreshUserConfig()
+        {
             var cfg = MyAPIGateway.Session?.Config;
             // defaults from MyConfig
-            OpacityHUD = cfg?.HUDBkOpacity ?? 0.6f;
+            OpacityUI = cfg?.UIOpacity ?? 1f;
             OpacityUIBg = cfg?.UIBkOpacity ?? 0.8f;
-            OpacityContent = cfg?.UIOpacity ?? 1f;
+            OpacityHUD = cfg?.HUDBkOpacity ?? 0.6f;
         }
 
         /// <summary>Transition alpha modifier for the given color</summary>
@@ -285,19 +299,19 @@ namespace Digi.ScreenSpaceUI
             CustomFrame = 0;
         }
 
-        public void Open()
+        public void Open(int delay = 0)
         {
             Direction = Dir.In;
-            StartFrame = CustomFrame > 0 ? CustomFrame : UiTheme.Frame;
+            StartFrame = CustomFrame > 0 ? CustomFrame : (UiTheme.Frame + delay);
 
             if(TransitionTicks == 0)
                 TransitionTicks = (int)Math.Ceiling(200f / MyEngineConstants.UPDATE_STEP_SIZE_IN_MILLISECONDS_SINGLE);
         }
 
-        public void Close(int customFrame = -1)
+        public void Close(int delay = 0)
         {
             Direction = Dir.Out;
-            StartFrame = CustomFrame > 0 ? CustomFrame : UiTheme.Frame;
+            StartFrame = CustomFrame > 0 ? CustomFrame : (UiTheme.Frame + delay);
         }
 
         /// <summary>Calculates alpha (0..1) based on the internal data</summary>
@@ -309,8 +323,11 @@ namespace Digi.ScreenSpaceUI
                 int frame = CustomFrame > 0 ? CustomFrame : UiTheme.Frame;
                 int delta = frame - StartFrame;
                 float alpha = MathHelper.Clamp((float)delta / (float)TransitionTicks, 0f, 1f);
-                alpha = MathHelper.Saturate(alpha * alpha); // clamps 0 to 1
-                return (Direction == Dir.In ? alpha : 1f - alpha);
+                if(Direction == Dir.In)
+                    alpha *= alpha;
+                else
+                    alpha = 1f - alpha;
+                return alpha;
             }
         }
     }
@@ -318,16 +335,26 @@ namespace Digi.ScreenSpaceUI
     // TODO gamepad support?
     public static class UiInput
     {
-        /// <summary>false when using gamepad, or machine is a DS of course</summary>
-        public static bool HasCursor;
-        /// <summary>pixel coordinates of the cursor</summary>
-        public static Vector2 Cursor;
-        public static bool LeftDown, LeftPressed, LeftReleased;
-        public static int Wheel;
+        public static readonly MyStringId ContextGUI = MyStringId.GetOrCompute("GUI");
+        public static readonly MyStringId ControlAccept = MyStringId.GetOrCompute("ACCEPT");
+        public static readonly MyStringId ControlCancel = MyStringId.GetOrCompute("CANCEL");
 
-        public static void Poll(bool requireVisibleCursor)
+        /// <summary>false when using gamepad, or machine is a DS of course</summary>
+        public static bool HasCursor { get; private set; }
+        /// <summary>pixel coordinates of the cursor</summary>
+        public static Vector2 Cursor { get; private set; }
+        public static bool LeftDown { get; private set; }
+        public static bool LeftPressed { get; private set; }
+        public static bool LeftReleased { get; private set; }
+        public static int Wheel { get; private set; }
+
+        public static bool NewCancel { get; private set; }
+
+        public static void Poll(bool requireVisibleCursor = false)
         {
-            HasCursor = MyScreenSpace.TryGetCursorPositionPixels(out Cursor);
+            Vector2 cursor;
+            HasCursor = MyScreenSpace.TryGetCursorPositionPixels(out cursor);
+            Cursor = cursor;
 
             if(HasCursor && requireVisibleCursor)
             {
@@ -339,13 +366,15 @@ namespace Digi.ScreenSpaceUI
             LeftPressed = MyAPIGateway.Input.IsNewLeftMousePressed();
             LeftReleased = MyAPIGateway.Input.IsNewLeftMouseReleased();
             Wheel = HasCursor ? MyAPIGateway.Input.DeltaMouseScrollWheelValue() : 0;
+
+            NewCancel = MyAPIGateway.Input.IsNewKeyPressed(MyKeys.Escape) || MyAPIGateway.Input.IsControl(UiInput.ContextGUI, UiInput.ControlCancel, MyControlStateType.NEW_PRESSED);
         }
     }
 
     public static class UiDraw
     {
         public static readonly MyStringId FillMaterial = MyStringId.GetOrCompute("Square");
-        public static readonly MyStringId Corner = Constants.MatUI_Corner;
+        public static readonly MyStringId Corner = MyStringId.GetOrCompute("BuildInfo_UI_Corner"); // TODO; change!
 
         public static void Fill(Rectangle r, Color c, MyScreenSpaceLayer layer)
         {
@@ -497,7 +526,7 @@ namespace Digi.ScreenSpaceUI
         public bool BlocksMouse = true;
         /// <summary>Takes the space left over along the parent's stacking direction.</summary>
         public bool FillParentLayout;
-        public object Tag;
+        public object CustomData;
 
         // TODO implement tooltips properly
         public string Tooltip;
@@ -600,21 +629,35 @@ namespace Digi.ScreenSpaceUI
             return BlocksMouse ? this : null;
         }
 
-        public virtual void Draw(MyScreenSpaceLayer layer, Vector2 origin, float transitionAlpha)
+        public struct DrawArgs
+        {
+            public readonly MyScreenSpaceLayer Layer;
+            public readonly float ForegroundAlpha;
+            public readonly float BackgroundAlpha;
+
+            public DrawArgs(MyScreenSpaceLayer layer, float foregroundAlpha, float backgroundAlpha)
+            {
+                Layer = layer;
+                ForegroundAlpha = foregroundAlpha;
+                BackgroundAlpha = backgroundAlpha;
+            }
+        }
+
+        public virtual void Draw(Vector2 origin, DrawArgs args)
         {
             if(!Visible)
                 return;
 
             Place(origin);
-            OnDraw(layer, transitionAlpha);
+            OnDraw(args);
 
             foreach(UiElementBase c in Children)
             {
-                c.Draw(layer, PositionAbs, transitionAlpha);
+                c.Draw(PositionAbs, args);
             }
         }
 
-        protected virtual void OnDraw(MyScreenSpaceLayer layer, float transitionAlpha) { }
+        protected virtual void OnDraw(DrawArgs args) { }
 
         /// <summary>Measures / lays out. Leaf elements size themselves here.</summary>
         public virtual void Update() { }
@@ -628,7 +671,15 @@ namespace Digi.ScreenSpaceUI
 
         public override string ToString()
         {
-            return $"{Tag as string ?? GetType().Name}"; // ({Position.X:0},{Position.Y:0}|{Size.X:0}x{Size.Y:0})";
+            return $"{CustomData as string ?? GetType().Name}"; // ({Position.X:0},{Position.Y:0}|{Size.X:0}x{Size.Y:0})";
+        }
+
+        protected void GenericSelectionDraw(float transitionAlpha, MyScreenSpaceLayer layer)
+        {
+            if(Selected && IsVisible)
+            {
+                UiDraw.CutBorder(Rect, 0, UiCorners.None, 1, UiTheme.TA(UiTheme.BorderSelected, transitionAlpha), layer);
+            }
         }
     }
 
@@ -888,9 +939,9 @@ namespace Digi.ScreenSpaceUI
 
             bool focus = ScreenForFocus?.HasFocus ?? true;
 
-            RectangleF safe = MyScreenSpace.GetSafeGuiArea();
-            Origin = new Vector2(safe.X, safe.Y);
-            Size = UiTheme.SafeArea;
+            //RectangleF safe = MyScreenSpace.GetSafeGuiArea();
+            //Origin = new Vector2(safe.X, safe.Y);
+            //Size = UiTheme.SafeArea;
 
             if(focus)
             {
@@ -966,13 +1017,7 @@ namespace Digi.ScreenSpaceUI
 
         public void Draw(float transitionAlpha)
         {
-            Draw(Layer, Origin, transitionAlpha);
-
-            if(SelectedElement != null && SelectedElement.IsVisible)
-            {
-                // TODO: make individual elements draw their own selection
-                UiDraw.CutBorder(SelectedElement.Rect, 0, UiCorners.None, 1, UiTheme.TA(UiTheme.BorderSelected, transitionAlpha), MyScreenSpaceLayer.AboveEverything);
-            }
+            Draw(Origin, new DrawArgs(Layer, transitionAlpha * UiTheme.OpacityUI, transitionAlpha * UiTheme.OpacityUIBg));
         }
     }
 

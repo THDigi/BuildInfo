@@ -186,8 +186,11 @@ namespace Digi.ScreenSpaceUI
 
         public bool HasLinks { get; private set; }
 
+        /// <summary>Only works if assigned before the first use of <see cref="Builder"/>.</summary>
+        public int BuilderCapacity = 256;
+
         /// <summary>Text builder, automatically cleaned upon retrieve. Allocates a builder the first time this is used.</summary>
-        public RichTextBuilder Builder => _builder?.Start() ?? (_builder = new RichTextBuilder(this));
+        public RichTextBuilder Builder => _builder?.Start() ?? (_builder = new RichTextBuilder(this, BuilderCapacity));
         RichTextBuilder _builder;
 
         // arrays instead of lists: List<T>[i] copies the struct, an array element is accessed in place
@@ -411,7 +414,7 @@ namespace Digi.ScreenSpaceUI
             }
             finally
             {
-                if(!inputErrors && errors.Count > 0)
+                if(!inputErrors && errors != null && errors.Count > 0)
                 {
                     UiCore.Error($"RichText parse errors:\n - {string.Join("\n - ", errors)}");
                 }
@@ -829,8 +832,6 @@ namespace Digi.ScreenSpaceUI
                     i = j;
                 }
             }
-
-            Log.ResetIndent();
         }
 
         // temporary data, gets overwritten when processing so it does not need resetting

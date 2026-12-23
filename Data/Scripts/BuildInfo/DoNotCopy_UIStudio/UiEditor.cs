@@ -241,12 +241,19 @@ namespace Digi.ScreenSpaceUI.Editor
                 // chrome sits outside the safe GUI area, against the window edges (units are relative to the safe area's corner)
                 RectangleF safe = MyScreenSpace.GetSafeGuiArea();
                 float s = UiTheme.Scale;
-                canvas.Size = new Vector2(safe.Width / s, safe.Height / s);
+
+                canvas.Position = new Vector2(safe.X / s, safe.Y / s);
+                //canvas.Size = new Vector2(safe.Width / s, safe.Height / s);
+                canvas.Size = UiTheme.FullArea;
                 // TODO: fix canvas not getting input from outside safe area...
 
-                toolbox.Position = new Vector2(-safe.X / s + Margin, -safe.Y / s + Margin);
-                infoPanel.Position = new Vector2((safe.X + safe.Width) / s - Margin - infoPanel.Size.X, -safe.Y / s + Margin);
-                popup.Position = new Vector2((canvas.Size.X - popup.Size.X) * 0.5f, canvas.Size.Y * 0.3f);
+                toolbox.Position = new Vector2(Margin, Margin);
+                infoPanel.Position = new Vector2(UiTheme.FullArea.X - infoPanel.Size.X - Margin, Margin);
+                popup.Position = UiTheme.FullArea / 2 - popup.Size / 2;
+
+                //toolbox.Position = new Vector2(-safe.X / s + Margin, -safe.Y / s + Margin);
+                //infoPanel.Position = new Vector2((safe.X + safe.Width) / s - Margin - infoPanel.Size.X, -safe.Y / s + Margin);
+                //popup.Position = new Vector2((canvas.Size.X - popup.Size.X) * 0.5f, canvas.Size.Y * 0.3f);
 
                 if(!preview && !popupOpen)
                     HandleMouse();
@@ -254,7 +261,7 @@ namespace Digi.ScreenSpaceUI.Editor
                 const float transitionAlpha = 1f;
 
                 canvas.Update();
-                canvas.Draw(root.Layer, root.Origin, transitionAlpha);
+                canvas.Draw(root.Origin, new UiElementBase.DrawArgs(root.Layer, transitionAlpha, transitionAlpha));
 
                 if(!preview)
                     DrawWireframes(transitionAlpha);
@@ -462,7 +469,7 @@ namespace Digi.ScreenSpaceUI.Editor
             {
                 tooltip.Rich.SetText(hovered.Tooltip);
                 tooltip.Update();
-                tooltip.Draw(MyScreenSpaceLayer.AboveEverything, UiInput.Cursor + new Vector2(32, 32), 1f);
+                tooltip.Draw(UiInput.Cursor + new Vector2(32, 32), new UiElementBase.DrawArgs(MyScreenSpaceLayer.AboveEverything, 1f, 1f));
             }
 
             if(UiInput.LeftPressed && root.HoveredElement == null) // pressed on the canvas, not on the chrome
@@ -563,9 +570,9 @@ namespace Digi.ScreenSpaceUI.Editor
         #region wireframes
         void DrawWireframes(float transitionAlpha)
         {
-            var safeF = MyScreenSpace.GetSafeGuiArea();
-            var safe = new Rectangle((int)safeF.X, (int)safeF.Y, (int)safeF.Width, (int)safeF.Height);
-            UiDraw.CutBorder(safe, 0, UiCorners.None, 1, UiTheme.TA(SafeAreaColor, transitionAlpha), root.Layer);
+            //var safeF = MyScreenSpace.GetSafeGuiArea();
+            //var safe = new Rectangle((int)safeF.X, (int)safeF.Y, (int)safeF.Width, (int)safeF.Height);
+            UiDraw.CutBorder(canvas.Rect, 0, UiCorners.None, 1, UiTheme.TA(SafeAreaColor, transitionAlpha), root.Layer);
 
             DrawOutlines(canvas, transitionAlpha);
 
@@ -642,7 +649,7 @@ namespace Digi.ScreenSpaceUI.Editor
             string varName = char.ToLowerInvariant(ei.Name[0]) + ei.Name.Substring(1);
             if(count > 1)
                 varName += count.ToString();
-            e.Tag = varName;
+            e.CustomData = varName;
 
             UiContainer parent;
 
@@ -758,7 +765,7 @@ namespace Digi.ScreenSpaceUI.Editor
                 if(!IsIdentifier(s))
                     return "Not a valid C# identifier.";
 
-                e.Tag = s;
+                e.CustomData = s;
                 return null;
             });
 
@@ -1205,7 +1212,7 @@ namespace Digi.ScreenSpaceUI.Editor
 
             void Screen_OnUpdate()
             {
-                string mat = Screen?.Root?.SelectedElement?.Tag as string;
+                string mat = Screen?.Root?.SelectedElement?.CustomData as string;
                 if(mat != null && MaterialSelection != mat)
                 {
                     MaterialSelection = mat;
@@ -1285,7 +1292,7 @@ namespace Digi.ScreenSpaceUI.Editor
                 box.Add(img);
                 box.Add(text);
 
-                box.Tag = material;
+                box.CustomData = material;
                 box.BlocksMouse = true;
 
                 box.Tooltip = $"Resolution: {textureSize.X:0}x{textureSize.Y:0}" +
@@ -1332,7 +1339,7 @@ namespace Digi.ScreenSpaceUI.Editor
         /// <summary>Only writes what the layout engine will actually read: positions in free containers, sizes on axes nothing else controls.</summary>
         void ExportElement(UiElementBase e, string parentVar, UiContainer parent)
         {
-            string varName = (e.Tag as string) ?? e.GetType().Name;
+            string varName = (e.CustomData as string) ?? e.GetType().Name;
             var editableText = e as IUiEditor_TextInput;
             var label = e as UiLabel;
             var check = e as UiCheckBox;

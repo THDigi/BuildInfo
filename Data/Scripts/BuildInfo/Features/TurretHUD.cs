@@ -110,7 +110,7 @@ namespace Digi.BuildInfo.Features
 
             if(UiContainer.Visible)
             {
-                UiContainer.Draw(MyScreenSpaceLayer.AboveHud, MyScreenSpace.GetSafeGuiArea().Position, 1f);
+                UiContainer.Draw(MyScreenSpace.GetSafeGuiArea().Position, new UiElementBase.DrawArgs(MyScreenSpaceLayer.AboveHud, 1f, 1f));
             }
         }
 
