@@ -31,7 +31,6 @@ namespace Digi.ScreenSpaceUI
         public string Font = UiTheme.Font;
         /// <summary>The game's text scale (not a layout unit); the game itself scales it with the resolution.</summary>
         public float Scale = UiTheme.TextScale;
-        public Color TextColor = UiTheme.Text;
 
         /// <summary>Word-wrap to next lines if too wide.</summary>
         public bool Wrap = false;
@@ -51,13 +50,6 @@ namespace Digi.ScreenSpaceUI
 
         Vector2 textOrigin;
 
-        [Obsolete]
-        public string Text
-        {
-            get { return Rich.Text; }
-            set { Rich.SetText(value); }
-        }
-
         public UiLabel()
         {
             BlocksMouse = false;
@@ -70,7 +62,9 @@ namespace Digi.ScreenSpaceUI
 
         public override void Update()
         {
-            BlocksMouse = Rich.HasLinks;
+            base.Update();
+
+            BlocksMouse = Rich.HasLinks || !string.IsNullOrEmpty(Tooltip);
             Rich.DefaultFont = Font;
             Rich.DefaultScale = Scale;
             Rich.LinkColor = UiTheme.LinkText;
@@ -189,6 +183,16 @@ namespace Digi.ScreenSpaceUI
             TitleLabel.Rich.SetText(title);
         }
 
+        // custom hit for the title label which is not parented
+        public override UiElementBase HitTest(Vector2 p, Vector2 origin)
+        {
+            var hit = base.HitTest(p, origin);
+            if(hit == this)
+                hit = TitleLabel.HitTest(p, origin) ?? hit;
+
+            return hit;
+        }
+
         public override void Update()
         {
             bool hasTitle = !string.IsNullOrEmpty(TitleLabel.Rich.Text);
@@ -257,6 +261,7 @@ namespace Digi.ScreenSpaceUI
 
         public override void Update()
         {
+            base.Update();
             Label.Active = Active;
             Label.Size = Size;
             Label.Update();
@@ -332,6 +337,7 @@ namespace Digi.ScreenSpaceUI
 
         public override void Update()
         {
+            base.Update();
             Label.Active = Active;
             Label.Position = new Vector2(boxSize + labelGap, 0f);
             Label.Size.X = Math.Max(0f, Size.X - boxSize - labelGap);
@@ -411,6 +417,8 @@ namespace Digi.ScreenSpaceUI
 
         public override void Update()
         {
+            base.Update();
+
             if(Step > 0f) Value = Min + (float)Math.Round((Value - Min) / Step) * Step;
             if(Value > Max) Value = Max;
             if(Value < Min) Value = Min;
@@ -508,6 +516,7 @@ namespace Digi.ScreenSpaceUI
 
         public override void Update()
         {
+            base.Update();
             Label.Active = Active;
             Label.Size = Size;
             Label.Update();
@@ -653,6 +662,8 @@ namespace Digi.ScreenSpaceUI
 
         public override void Update()
         {
+            base.Update();
+
             Content.Active = Active && Content.Enabled;
             Bar.Active = Active && Bar.Enabled;
 
@@ -730,6 +741,8 @@ namespace Digi.ScreenSpaceUI
 
         public override void Update()
         {
+            base.Update();
+
             if(Active && Selected)
             {
                 var textInput = MyAPIGateway.Input.TextInput;

@@ -67,13 +67,18 @@ namespace Digi.BuildInfo.Features
             PrintHUD(caller, "(log cleared)");
         }
 
+        /// <summary></summary>
+        /// <param name="caller">Object ref you're calling this from, or some generic string identifier</param>
+        /// <param name="message">Message to print. Uses <see cref="RichText"/> formatting.</param>
+        /// <param name="log">whether to write to BI log</param>
+        /// <exception cref="CrashGameException">If anything goes wrong inside</exception>
         public static void PrintHUD(object caller, string message, bool log = false)
         {
             try
             {
                 string callerName = "[unspecified]";
                 if(caller != null)
-                    callerName = VRage.TypeExtensions.PrettyName(caller.GetType());
+                    callerName = caller as string ?? VRage.TypeExtensions.PrettyName(caller.GetType());
 
                 if(Instance == null)
                 {

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Sandbox.Game;
 using Sandbox.ModAPI;
 using VRage.Collections;
 using VRage.Game;
@@ -151,6 +150,7 @@ namespace Digi.ScreenSpaceUI
         public static Color PanelBorder = new Color(58, 74, 86);
         public static Color ListFill = new Color(41, 54, 62);
         public static Color Divider = new Color(92, 106, 118);
+        public static Color TooltipFill = new Color(73, 86, 93);
 
         public static Color ButtonFill = new Color(41, 54, 62);
         public static Color ButtonHoverFill = new Color(60, 76, 82);
@@ -253,25 +253,19 @@ namespace Digi.ScreenSpaceUI
         public static int Frame;
     }
 
-    /// <summary>For calculating transitionAlpha with custom UIs that don't have a screen to provide it.
-    /// Usage: hold a permanent "reference" and mutate with <see cref="Open()"/> and <see cref="Close()"/> methods, then retrieve alpha with <see cref="Alpha()"/>.
-    /// </summary>
-    /// <remarks>This is a struct so it gets copied on pass, if you need it in methods then use <c>ref</c>.</remarks>
-    public struct Transition
+    /// <summary>For calculating transition alpha for custom UIs that don't have a screen to provide it.
+    /// <para>Usage: hold a permanent reference, trigger with <see cref="FadeIn(int, bool)"/> and <see cref="FadeOut(int, bool)"/> methods, then retrieve alpha with <see cref="Alpha"/>.</para></summary>
+    public class Transition
     {
         public enum Dir : byte { In, Out }
-
-        /// <summary>Optional frame to be read from all the methods. Leave 0 to use <see cref="UiTheme.Frame"/> (which is independent of sim)</summary>
-        public int CustomFrame { private get; set; }
 
         /// <summary>Returns true if it finished fading out (for the purposes of hiding UI/stopping updating/etc)</summary>
         public bool FinishedFadingOut
         {
             get
             {
-                int frame = CustomFrame > 0 ? CustomFrame : UiTheme.Frame;
-                int delta = frame - StartFrame;
-                return Direction == Dir.Out && delta > TransitionTicks;
+                float deltaSec = (UiTheme.Frame - StartFrame) * MyEngineConstants.UPDATE_STEP_SIZE_IN_SECONDS;
+                return Direction == Dir.Out && deltaSec > TransitionSeconds;
             }
         }
 
@@ -280,50 +274,71 @@ namespace Digi.ScreenSpaceUI
         {
             get
             {
-                int frame = CustomFrame > 0 ? CustomFrame : UiTheme.Frame;
-                int delta = frame - StartFrame;
-                return Direction == Dir.In && delta > TransitionTicks;
+                float deltaSec = (UiTheme.Frame - StartFrame) * MyEngineConstants.UPDATE_STEP_SIZE_IN_SECONDS;
+                return Direction == Dir.In && deltaSec > TransitionSeconds;
             }
         }
 
-        int StartFrame;
-        Dir Direction;
-        int TransitionTicks;
+        /// <summary>Transition duration in seconds. If 0, defaults to 0.2, which is what most vanilla GUIs use</summary>
+        public float TransitionSeconds { get; private set; } = 0.2f;
+        /// <summary>Direction it's currently fading towards</summary>
+        public Dir Direction { get; private set; } = Dir.Out;
 
-        public Transition(float fadeMs = 200f)
+        int StartFrame = -1000;
+
+        public Transition(float transitionSeconds = 0.2f)
         {
-            TransitionTicks = (int)Math.Ceiling(fadeMs / MyEngineConstants.UPDATE_STEP_SIZE_IN_MILLISECONDS_SINGLE);
-            Direction = Dir.In;
-            StartFrame = 0;
-            CustomFrame = 0;
+            if(transitionSeconds <= 0f) throw new ArgumentException("cannot be 0 or lower", nameof(transitionSeconds));
+            TransitionSeconds = transitionSeconds;
         }
 
-        public void Open(int delay = 0)
+        /// <summary>Start fade in</summary>
+        /// <param name="delay">optional delay until starts fading in, in <see cref="UiTheme.Frame"/> units.</param>
+        /// <param name="once">only triggers fade if not already fading in</param>
+        public void FadeIn(int delay = 0, bool once = true)
         {
-            Direction = Dir.In;
-            StartFrame = CustomFrame > 0 ? CustomFrame : (UiTheme.Frame + delay);
-
-            if(TransitionTicks == 0)
-                TransitionTicks = (int)Math.Ceiling(200f / MyEngineConstants.UPDATE_STEP_SIZE_IN_MILLISECONDS_SINGLE);
+            if(!once || Direction != Dir.In)
+            {
+                int offset = 0;
+                if(Direction == Dir.Out) // other fade in progress, use its current stage to not be jarring
+                {
+                    int delta = UiTheme.Frame - StartFrame;
+                    if(delta < (TransitionSeconds * MyEngineConstants.UPDATE_STEPS_PER_SECOND))
+                        offset = delta;
+                }
+                StartFrame = (UiTheme.Frame + delay) - offset;
+                Direction = Dir.In;
+            }
         }
 
-        public void Close(int delay = 0)
+        /// <summary>Start fade out</summary>
+        /// <param name="delay">optional delay until starts fading out, in <see cref="UiTheme.Frame"/> units.</param>
+        /// <param name="once">only triggers fade if not already fading out</param>
+        public void FadeOut(int delay = 0, bool once = true)
         {
-            Direction = Dir.Out;
-            StartFrame = CustomFrame > 0 ? CustomFrame : (UiTheme.Frame + delay);
+            if(!once || Direction != Dir.Out)
+            {
+                int offset = 0;
+                if(Direction == Dir.In) // other fade in progress, use its current stage to not be jarring
+                {
+                    int delta = UiTheme.Frame - StartFrame;
+                    if(delta < (TransitionSeconds * MyEngineConstants.UPDATE_STEPS_PER_SECOND))
+                        offset = delta;
+                }
+                StartFrame = (UiTheme.Frame + delay) - offset;
+                Direction = Dir.Out;
+            }
         }
 
-        /// <summary>Calculates alpha (0..1) based on the internal data</summary>
+        /// <summary>Calculates alpha (0..1) at the current frame, use this on your things that need to fade in/out.</summary>
         public float Alpha
         {
             get
             {
-                // cloned logic and numbers from MyGuiScreenBase.UpdateTransition() 
-                int frame = CustomFrame > 0 ? CustomFrame : UiTheme.Frame;
-                int delta = frame - StartFrame;
-                float alpha = MathHelper.Clamp((float)delta / (float)TransitionTicks, 0f, 1f);
+                float deltaSec = (UiTheme.Frame - StartFrame) * MyEngineConstants.UPDATE_STEP_SIZE_IN_SECONDS;
+                float alpha = MathHelper.Clamp(deltaSec / TransitionSeconds, 0f, 1f);
                 if(Direction == Dir.In)
-                    alpha *= alpha;
+                    alpha *= alpha; // MyGuiScreenBase.UpdateTransition() does this as well
                 else
                     alpha = 1f - alpha;
                 return alpha;
@@ -528,7 +543,6 @@ namespace Digi.ScreenSpaceUI
         /// <summary>Optional payload to store for this element.</summary>
         public object CustomData;
 
-        // TODO implement tooltips properly
         public string Tooltip;
 
         public UiElementBase Parent { get; private set; }
@@ -610,7 +624,7 @@ namespace Digi.ScreenSpaceUI
         }
 
         /// <summary>Topmost mouse-blocking element under a window-pixel point, or null. Children are clipped to their parent.</summary>
-        public UiElementBase HitTest(Vector2 p, Vector2 origin)
+        public virtual UiElementBase HitTest(Vector2 p, Vector2 origin)
         {
             if(!Visible)
                 return null;
@@ -664,7 +678,11 @@ namespace Digi.ScreenSpaceUI
         protected virtual void OnDraw(DrawArgs args) { }
 
         /// <summary>Measures / lays out. Leaf elements size themselves here.</summary>
-        public virtual void Update() { }
+        public virtual void Update()
+        {
+            if(!string.IsNullOrEmpty(Tooltip))
+                BlocksMouse = true;
+        }
 
         public virtual void OnMouseDown(Vector2 p) { }
         public virtual void OnMouseDrag(Vector2 p) { }
@@ -903,6 +921,11 @@ namespace Digi.ScreenSpaceUI
         /// <summary>Last-clicked or gamepad-selected element.</summary>
         public UiElementBase SelectedElement { get; private set; }
 
+        public delegate void HoveredChangedDel(UiElementBase previous, UiElementBase hovered);
+        public event HoveredChangedDel HoveredChanged;
+
+        public TooltipBox TooltipManager { get; } = new TooltipBox();
+
         public UiRoot(MyModScreen screenForFocus = null)
         {
             ScreenForFocus = screenForFocus;
@@ -956,6 +979,8 @@ namespace Digi.ScreenSpaceUI
 
                 if(HoveredElement != hover)
                 {
+                    var old = HoveredElement;
+
                     if(HoveredElement != null)
                     {
                         HoveredElement.Hovered = false;
@@ -967,6 +992,9 @@ namespace Digi.ScreenSpaceUI
                     {
                         HoveredElement.Hovered = true;
                     }
+
+                    HoveredChanged?.Invoke(old, HoveredElement);
+                    TooltipManager?.SetTooltip(HoveredElement?.Tooltip);
                 }
 
                 UiElementBase cap = CapturedElement;
@@ -1010,6 +1038,17 @@ namespace Digi.ScreenSpaceUI
                     }
                 }
             }
+            else
+            {
+                if(HoveredElement != null)
+                {
+                    var old = HoveredElement;
+                    HoveredElement.Hovered = false;
+                    HoveredElement = null;
+                    HoveredChanged?.Invoke(old, null);
+                    TooltipManager?.SetTooltip(null);
+                }
+            }
 
             base.Update();
         }
@@ -1017,6 +1056,98 @@ namespace Digi.ScreenSpaceUI
         public void Draw(float transitionAlpha)
         {
             Draw(Origin, new DrawArgs(Layer, transitionAlpha * UiTheme.OpacityUI, transitionAlpha * UiTheme.OpacityUIBg));
+
+            TooltipManager?.Draw();
+        }
+    }
+
+    public class TooltipBox
+    {
+        /// <summary>Frames to wait hovered until the tooltip shows up.</summary>
+        public int Delay { get; set; }
+
+        //int ShowAt;
+        //string TextAt;
+
+        readonly UiPanel Bg;
+        readonly RichText Text;
+        //readonly Transition Transition = new Transition();
+
+        public TooltipBox()
+        {
+            Bg = new UiPanel()
+            {
+                Background = UiTheme.TooltipFill,
+                UsePlayerOpacity = false,
+                Padding = 4f,
+            };
+            var label = new UiLabel()
+            {
+                Wrap = false,
+                AutoSize = true,
+                Scale = 0.7f,
+            };
+            Bg.Add(label);
+            Text = label.Rich;
+        }
+
+        public void SetTooltip(string text)
+        {
+            Text.SetText(text);
+
+            //if(string.IsNullOrEmpty(text))
+            //{
+            //    ShowAt = 0;
+            //    Transition.FadeOut();
+            //}
+            //else
+            //{
+            //    if(Delay > 0 && Transition.Direction == Transition.Dir.Out)
+            //    {
+            //        ShowAt = UiTheme.Frame + Delay;
+            //        TextAt = text;
+            //    }
+            //    else
+            //    {
+            //        Text.SetText(text);
+            //        Transition.FadeIn();
+            //    }
+            //}
+        }
+
+        public void Draw()
+        {
+            //if(ShowAt == UiTheme.Frame)
+            //{
+            //    Text.SetText(TextAt);
+            //    Transition.FadeIn();
+            //    TextAt = null;
+            //    ShowAt = 0;
+            //}
+            //
+            //float tooltipAlpha = Transition.Alpha;
+            //if(tooltipAlpha > 0f)
+
+            if(!string.IsNullOrEmpty(Text.Text))
+            {
+                const float tooltipAlpha = 1f;
+                Bg.Update();
+                Bg.Size = Text.LayoutSize + (Bg.Padding * 2);
+
+                Vector2 cursorWinPx;
+                MyScreenSpace.TryGetCursorPositionPixels(out cursorWinPx);
+                cursorWinPx += new Vector2(32, 32) * UiTheme.Scale;
+
+                var sizeWinPx = Bg.Size / UiTheme.Scale;
+
+                // TODO smarter placement
+                if(cursorWinPx.X + sizeWinPx.X > UiTheme.Resolution.X)
+                {
+                    cursorWinPx.X -= sizeWinPx.X;
+                }
+
+                Bg.Draw(cursorWinPx, new UiElementBase.DrawArgs(MyScreenSpaceLayer.AboveEverything, tooltipAlpha, tooltipAlpha));
+            }
         }
     }
 

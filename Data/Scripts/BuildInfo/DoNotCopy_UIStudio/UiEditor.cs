@@ -55,8 +55,6 @@ namespace Digi.ScreenSpaceUI.Editor
         UiLabel treeText;
         RichTextBuilder treeRB;
 
-        UiLabel tooltip;
-
         UiElementBase selected;
         UiElementBase builtFor;     // selection the property rows were built for
         bool rowsDirty;
@@ -180,10 +178,6 @@ namespace Digi.ScreenSpaceUI.Editor
             root.Add(toolbox);
             root.Add(infoPanel);
             root.Add(popup); // last = on top
-
-            tooltip = new UiLabel();
-            tooltip.BlocksMouse = false;
-            tooltip.AutoSize = true;
 
             RebuildRows();
         }
@@ -463,15 +457,6 @@ namespace Digi.ScreenSpaceUI.Editor
             bool onHandle = selected != null && root.HoveredElement == null && HandleRect(selected).Contains((int)p.X, (int)p.Y);
             handleHot = selected != null && (drag == DragMode.Resize || onHandle);
 
-            // TODO: tooltips into its own thing
-            var hovered = root.HoveredElement;
-            if(hovered?.Tooltip != null)
-            {
-                tooltip.Rich.SetText(hovered.Tooltip);
-                tooltip.Update();
-                tooltip.Draw(UiInput.Cursor + new Vector2(32, 32), new UiElementBase.DrawArgs(MyScreenSpaceLayer.AboveEverything, 1f, 1f));
-            }
-
             if(UiInput.LeftPressed && root.HoveredElement == null) // pressed on the canvas, not on the chrome
             {
                 drag = DragMode.None;
@@ -740,7 +725,7 @@ namespace Digi.ScreenSpaceUI.Editor
             refreshers.Add(() =>
             {
                 using(var rtb = header.Rich.Builder)
-                    rtb.Color(new Color(136, 204, 255)).TextEscaped(e.ToString()).CloseLast().Text($"({e.GetType().Name})");
+                    rtb.Color(new Color(136, 204, 255)).TextEscaped(e.ToString()).CloseLast().Text($" ({e.GetType().Name})");
             });
 
             var parent = e.Parent as UiContainer;
@@ -937,7 +922,7 @@ namespace Digi.ScreenSpaceUI.Editor
                 if(v != last)
                 {
                     last = v;
-                    value.Label.Text = v.ToString("0.##", CultureInfo.InvariantCulture);
+                    value.Label.Rich.SetText(v.ToString("0.##", CultureInfo.InvariantCulture));
                 }
             });
 
@@ -953,7 +938,7 @@ namespace Digi.ScreenSpaceUI.Editor
             value.FillParentLayout = true;
             row.Add(value);
 
-            refreshers.Add(() => value.Label.Text = Shorten(get()));
+            refreshers.Add(() => value.Label.Rich.SetText(Shorten(get())));
         }
 
         void ToggleRow(string title, Func<bool> get, Action<bool> set, string key)

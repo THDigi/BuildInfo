@@ -600,7 +600,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
                         continue;
                     }
                 }
-                
+
                 {
                     // triggers before the above error and has the same consequences
                     // "File does not have a proper extension: {contentFile}"
@@ -1935,7 +1935,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
 
         #region F11 menu backdrop
         const string ErrorsGUITypeName = "MyGuiScreenDebugErrors";
-        Transition BackgroundTransition;
+        Transition BackgroundTransition = new Transition();
 
         void GUIScreenAdded(string screenType)
         {
@@ -1943,7 +1943,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
             {
                 Main.GameConfig.TempHideHUD(nameof(ModderHelpMain), true);
                 SetUpdateMethods(UpdateFlags.UPDATE_DRAW, true);
-                BackgroundTransition.Open();
+                BackgroundTransition.FadeIn();
             }
         }
 
@@ -1951,7 +1951,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
         {
             if(screenType.EndsWith(ErrorsGUITypeName))
             {
-                BackgroundTransition.Close();
+                BackgroundTransition.FadeOut();
             }
         }
 

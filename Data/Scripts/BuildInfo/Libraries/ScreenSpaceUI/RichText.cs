@@ -57,10 +57,10 @@ namespace Digi.ScreenSpaceUI
         enum StyleFlags : byte
         {
             None = 0,
-            HasColor = (1 << 0),
-            HasSprite = (1 << 1),
-            Underline = (1 << 2),
-            NewLine = (1 << 3),
+            NewLine = (1 << 0),
+            HasColor = (1 << 1),
+            HasSprite = (1 << 2),
+            Underline = (1 << 3),
         }
 
         // Big (~110 bytes): only ever lives in the runs array and is read field by field, never copied around.
@@ -879,7 +879,6 @@ namespace Digi.ScreenSpaceUI
 
             // per-run values, recomputed only when the run changes
             int run = -1;
-            MyStringId fontId = MyStringId.NullOrEmpty;
             MyStringId defaultFontId = MyStringId.GetOrCompute(DefaultFont);
             string fontStr = DefaultFont;
             FontData fontData;
@@ -892,7 +891,7 @@ namespace Digi.ScreenSpaceUI
                 if(Items[i].RunIndex != run)
                 {
                     run = Items[i].RunIndex;
-                    fontId = Runs[run].Font;
+                    MyStringId fontId = Runs[run].Font;
                     if(fontId == MyStringId.NullOrEmpty)
                         fontId = defaultFontId;
 
@@ -1135,6 +1134,8 @@ namespace Digi.ScreenSpaceUI
                         {
                             var lineRect = new Rectangle((int)x, (int)(y + Items[k].H * ui) - UiTheme.BorderPx, (int)Math.Ceiling(Items[k].W * ui), UiTheme.BorderPx);
                             UiDraw.Fill(lineRect, c, layer);
+
+                            // TODO: dashed underline instead for links/tooltips?
                         }
                     }
                 }
