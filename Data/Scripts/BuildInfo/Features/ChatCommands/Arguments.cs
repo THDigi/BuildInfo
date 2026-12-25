@@ -22,10 +22,9 @@ namespace Digi.BuildInfo.Features.ChatCommands
 
         readonly List<StringSegment> Args = new List<StringSegment>();
 
-        /// <summary>
-        /// Gets argument at specified index.
-        /// Start from 0, index is automatically adjusted by <see cref="IndexOffset"/>.
-        /// </summary>
+        /// <summary>Gets argument at specified index.</summary>
+        /// <param name="index">Start from 0, index is automatically adjusted by <see cref="IndexOffset"/>.</param>
+        /// <returns>The argument value or null if out of bounds (no errors).</returns>
         public string Get(int index)
         {
             index += IndexOffset;

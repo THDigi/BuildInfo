@@ -59,6 +59,7 @@ namespace Digi.BuildInfo.Features.ChatCommands
             new CommandLCDResolution();
             new CommandMeasureText();
             new CommandScreenCoords();
+            new CommandDev();
             new CommandProfile();
             new CommandClearCache();
 

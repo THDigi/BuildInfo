@@ -1,5 +1,7 @@
 ﻿using System.Text;
 using Digi.BuildInfo.Utilities;
+using Sandbox.ModAPI;
+using VRage.Game;
 using VRageMath;
 
 namespace Digi.BuildInfo.Features.ChatCommands
@@ -27,7 +29,13 @@ namespace Digi.BuildInfo.Features.ChatCommands
             Vector2D spaceSize = Main.TextAPI.GetStringSize(" ");
             double spacesWidth = size.X / spaceSize.X;
 
-            PrintChat($"Text size X={size.X.ToString("N6")}, Y={size.Y.ToString("N6")}, spaces-width={spacesWidth.ToString("N3")} for: \"{text}\"", FontsHandler.GreenSh);
+            Vector2 sizeAPI = MyScreenSpaceText.Measure(MyFontEnum.White, text, 1f);
+            Vector2 spaceSizeAPI = MyScreenSpaceText.Measure(MyFontEnum.White, " ", 1f);
+            float spacesWidthAPI = sizeAPI.X / spaceSizeAPI.X;
+
+            PrintChat($@"Text size for: ""{text}""
+TextAPI: X={size.X:N6}, Y={size.Y:N6}, spaces-width={spacesWidth:N3}
+Game: x={sizeAPI.X:N6}, Y={sizeAPI.Y:N6}, spaces-width={spacesWidthAPI:N3}", FontsHandler.GreenSh);
         }
     }
 }
