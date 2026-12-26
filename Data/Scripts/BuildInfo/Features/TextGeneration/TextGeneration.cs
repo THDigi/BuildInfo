@@ -2283,6 +2283,36 @@ namespace Digi.BuildInfo.Features
             MyFunctionalBlockDefinition fbDef = def as MyFunctionalBlockDefinition; // NOTE: this doesn't mean that it can be turned on/off, it means it has LCD... because keen.
             if(fbDef != null)
             {
+                var sinkCompDef = Utils.GetEntityComponentFromDef<MyResourceSinkComponentDefinition>(def.Id, typeof(MyObjectBuilder_ResourceSinkComponent));
+                var capacitorDef = Utils.GetEntityComponentFromDef<MyEntityCapacitorComponentDefinition>(def.Id, typeof(MyObjectBuilder_EntityCapacitorComponent));
+                if(capacitorDef != null)
+                {
+                    StringBuilder sb = AddLine().Label("Power Charge").PowerFormat(capacitorDef.RechargeDraw);
+
+                    if(sinkCompDef != null && Main.Config.PlaceInfo.IsSet(PlaceInfoFlags.ResourcePriorities))
+                        sb.ResetFormatting().Separator().ResourcePriority(sinkCompDef.ResourceSinkGroup);
+
+                    float chargeMultiplier = capacitorDef.ChargeMultiplier;
+                    if(chargeMultiplier == 1f)
+                        sb.Separator().Color(COLOR_GOOD).Label("Loss").Append("None");
+                    else if(chargeMultiplier <= 1f)
+                        sb.Separator().Color(chargeMultiplier < 1 ? COLOR_BAD : COLOR_GOOD).Label("Loss").ProportionToPercent(1f - chargeMultiplier);
+                    else
+                        sb.Separator().Color(COLOR_GOOD).Label("Multiplier").MultiplierToPercent(chargeMultiplier);
+
+                    float chargeTime = (capacitorDef.Capacity * 60 * 60) / (capacitorDef.RechargeDraw * chargeMultiplier);
+
+                    AddLine().Label("Power Capacity").PowerStorageFormat(capacitorDef.Capacity).Separator().Color(COLOR_WARNING).Label("Charge time").Append("around ").TimeFormat(chargeTime);
+                    SimpleTooltip("The charge time varies greatly (-2s to +9s) because of how it's implemented.");
+                }
+                else if(sinkCompDef != null)
+                {
+                    StringBuilder sb = AddLine().Label("Power Consumption").PowerFormat(sinkCompDef.PowerConsumption);
+
+                    if(Main.Config.PlaceInfo.IsSet(PlaceInfoFlags.ResourcePriorities))
+                        sb.ResetFormatting().Separator().ResourcePriority(sinkCompDef.ResourceSinkGroup);
+                }
+
                 AddScreenInfo(fbDef);
             }
 
@@ -4837,9 +4867,8 @@ namespace Digi.BuildInfo.Features
             WeaponConfig gunWWF = Main.WhipWeaponFrameworkAPI.Weapons.GetValueOrDefault(def.Id, null);
             TurretWeaponConfig turretWWF = gunWWF as TurretWeaponConfig;
 
-            // HACK: only static launcher supports capacitor component
             MyEntityCapacitorComponentDefinition capacitorDef = null;
-            if(gunWWF == null && (def.Id.TypeId == typeof(MyObjectBuilder_SmallMissileLauncher) || def.Id.TypeId == typeof(MyObjectBuilder_SmallMissileLauncherReload)))
+            if(gunWWF == null)
                 capacitorDef = Utils.GetEntityComponentFromDef<MyEntityCapacitorComponentDefinition>(def.Id, typeof(MyObjectBuilder_EntityCapacitorComponent));
 
             bool extraInfo = Main.Config.PlaceInfo.IsSet(PlaceInfoFlags.ExtraInfo);
