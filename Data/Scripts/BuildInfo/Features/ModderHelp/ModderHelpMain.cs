@@ -2005,7 +2005,7 @@ some bugs here, please report to BuildInfo's author with the world or at least t
             float transitionAlpha = BackgroundTransition.Alpha;
 
             MyScreenSpaceSprite.Draw(Constants.MatUI_Square, new Vector2(0.5f, 0.5f), new Vector2(3f, 3f),
-               UiTheme.TA(UiTheme.PanelFill, transitionAlpha),
+               Ui.TA(UiTheme.PanelFill, transitionAlpha),
                MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER, layer: MyScreenSpaceLayer.AboveHud);
         }
         #endregion

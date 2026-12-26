@@ -234,16 +234,16 @@ namespace Digi.ScreenSpaceUI.Editor
 
                 // chrome sits outside the safe GUI area, against the window edges (units are relative to the safe area's corner)
                 RectangleF safe = MyScreenSpace.GetSafeGuiArea();
-                float s = UiTheme.Scale;
+                float s = Ui.ToPx;
 
                 canvas.Position = new Vector2(safe.X / s, safe.Y / s);
                 //canvas.Size = new Vector2(safe.Width / s, safe.Height / s);
-                canvas.Size = UiTheme.FullArea;
+                canvas.Size = Ui.FullArea;
                 // TODO: fix canvas not getting input from outside safe area...
 
                 toolbox.Position = new Vector2(Margin, Margin);
-                infoPanel.Position = new Vector2(UiTheme.FullArea.X - infoPanel.Size.X - Margin, Margin);
-                popup.Position = UiTheme.FullArea / 2 - popup.Size / 2;
+                infoPanel.Position = new Vector2(Ui.FullArea.X - infoPanel.Size.X - Margin, Margin);
+                popup.Position = Ui.FullArea / 2 - popup.Size / 2;
 
                 //toolbox.Position = new Vector2(-safe.X / s + Margin, -safe.Y / s + Margin);
                 //infoPanel.Position = new Vector2((safe.X + safe.Width) / s - Margin - infoPanel.Size.X, -safe.Y / s + Margin);
@@ -453,7 +453,7 @@ namespace Digi.ScreenSpaceUI.Editor
                 return;
 
             Vector2 p = UiInput.Cursor;
-            float s = UiTheme.Scale;
+            float s = Ui.ToPx;
             bool onHandle = selected != null && root.HoveredElement == null && HandleRect(selected).Contains((int)p.X, (int)p.Y);
             handleHot = selected != null && (drag == DragMode.Resize || onHandle);
 
@@ -557,7 +557,7 @@ namespace Digi.ScreenSpaceUI.Editor
         {
             //var safeF = MyScreenSpace.GetSafeGuiArea();
             //var safe = new Rectangle((int)safeF.X, (int)safeF.Y, (int)safeF.Width, (int)safeF.Height);
-            UiDraw.CutBorder(canvas.Rect, 0, UiCorners.None, 1, UiTheme.TA(SafeAreaColor, transitionAlpha), root.Layer);
+            UiDraw.CutBorder(canvas.Rect, 0, UiCorners.None, 1, Ui.TA(SafeAreaColor, transitionAlpha), root.Layer);
 
             DrawOutlines(canvas, transitionAlpha);
 
@@ -566,8 +566,8 @@ namespace Digi.ScreenSpaceUI.Editor
 
             Restrict rx, ry;
             Restrictions(selected, out rx, out ry);
-            UiDraw.CutBorder(selected.Rect, 0, UiCorners.None, 2, UiTheme.TA(SelectionColor, transitionAlpha), root.Layer);
-            UiDraw.Fill(HandleRect(selected), UiTheme.TA(HandleColor(rx, ry), transitionAlpha), root.Layer);
+            UiDraw.CutBorder(selected.Rect, 0, UiCorners.None, 2, Ui.TA(SelectionColor, transitionAlpha), root.Layer);
+            UiDraw.Fill(HandleRect(selected), Ui.TA(HandleColor(rx, ry), transitionAlpha), root.Layer);
         }
 
         void DrawOutlines(UiElementBase e, float transitionAlpha)
@@ -576,7 +576,7 @@ namespace Digi.ScreenSpaceUI.Editor
                 return;
 
             if(e != canvas)
-                UiDraw.CutBorder(e.Rect, 0, UiCorners.None, 1, UiTheme.TA(OutlineColor, transitionAlpha), root.Layer);
+                UiDraw.CutBorder(e.Rect, 0, UiCorners.None, 1, Ui.TA(OutlineColor, transitionAlpha), root.Layer);
 
             for(int i = 0; i < e.Children.Count; i++)
             {
@@ -593,7 +593,7 @@ namespace Digi.ScreenSpaceUI.Editor
             Restrict rx, ry;
             Restrictions(selected, out rx, out ry);
             Color c = HandleColor(rx, ry);
-            UiTheme.TA(transitionAlpha, ref c);
+            Ui.TA(transitionAlpha, ref c);
 
             Restrict all = rx | ry;
             Highlight("autosize", (all & Restrict.Auto) != 0, c);
@@ -1085,14 +1085,14 @@ namespace Digi.ScreenSpaceUI.Editor
             {
                 Vector2 imageSize = new Vector2(128, 128);
 
-                Screen = new UiGenericPopupScreen("Material Browser", UiTheme.SafeArea);
+                Screen = new UiGenericPopupScreen("Material Browser", Ui.SafeArea);
                 Submit = submit;
 
                 Screen.Panel.UsePlayerOpacity = false;
 
                 var scrollArea = new UiScrollView()
                 {
-                    Size = new Vector2(UiTheme.SafeArea.X, 300),
+                    Size = new Vector2(Ui.SafeArea.X, 300),
                     FillParentLayout = true,
                 };
                 Screen.AddElement(scrollArea);
@@ -1209,7 +1209,7 @@ namespace Digi.ScreenSpaceUI.Editor
             {
                 var panel = new UiPanel(title);
                 addTo.Add(panel);
-                panel.Size.X = UiTheme.SafeArea.X;
+                panel.Size.X = Ui.SafeArea.X;
                 panel.Background = Color.Darken(UiTheme.PanelFill, 0.2f);
 
                 if(forIcons)

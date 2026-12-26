@@ -83,7 +83,7 @@ namespace Digi.ScreenSpaceUI
         protected override void OnDraw(DrawArgs args)
         {
             float oy = Math.Max(0f, VerticalCenter ? (Size.Y - Rich.LayoutSize.Y) * 0.5f : 0f);
-            textOrigin = new Vector2(Rect.X, Rect.Y + (float)Math.Round(oy * UiTheme.Scale));
+            textOrigin = new Vector2(Rect.X, Rect.Y + (float)Math.Round(oy * Ui.ToPx));
 
             string hover = (Rich.HasLinks && Hovered && Active) ? Rich.HitTestLink(textOrigin, Rect.Width, Align, UiInput.Cursor) : null;
 
@@ -130,7 +130,7 @@ namespace Digi.ScreenSpaceUI
 
         protected override void OnDraw(DrawArgs args)
         {
-            MyScreenSpaceSprite.DrawPixels(Material, Rect, UV, UiTheme.TA(Tint, args.ForegroundAlpha), Rotation, args.Layer);
+            MyScreenSpaceSprite.DrawPixels(Material, Rect, UV, Ui.TA(Tint, args.ForegroundAlpha), Rotation, args.Layer);
 
             GenericSelectionDraw(args.ForegroundAlpha, args.Layer);
         }
@@ -208,17 +208,16 @@ namespace Digi.ScreenSpaceUI
 
         protected override void OnDraw(DrawArgs args)
         {
-            float s = UiTheme.Scale;
             if(DrawBackground)
             {
                 Color bgColor = Background;
                 Color borderColor = Border;
 
                 if(UsePlayerOpacity)
-                    bgColor = UiTheme.TA(bgColor, UiTheme.OpacityUIBg);
+                    bgColor = Ui.TA(bgColor, Ui.OpacityUIBg);
 
-                UiTheme.TA(args.BackgroundAlpha, ref bgColor, ref borderColor);
-                UiDraw.CutBox(Rect, (int)Math.Round(CutSize * s), Corners, bgColor, borderColor, UiTheme.BorderPx, args.Layer);
+                Ui.TA(args.BackgroundAlpha, ref bgColor, ref borderColor);
+                UiDraw.CutBox(Rect, (int)Math.Round(CutSize * Ui.ToPx), Corners, bgColor, borderColor, UiTheme.BorderPx, args.Layer);
             }
 
             bool hasTitle = !string.IsNullOrEmpty(TitleLabel.Rich.Text);
@@ -226,8 +225,8 @@ namespace Digi.ScreenSpaceUI
             {
                 TitleLabel.Draw(PositionAbs, args);
 
-                int pad = (int)Math.Round(Padding * s);
-                UiDraw.Fill(new Rectangle(Rect.X + pad, Rect.Y + (int)Math.Round(UiTheme.TitleHeight * s),
+                int pad = (int)Math.Round(Padding * Ui.ToPx);
+                UiDraw.Fill(new Rectangle(Rect.X + pad, Rect.Y + (int)Math.Round(UiTheme.TitleHeight * Ui.ToPx),
                     Rect.Width - 2 * pad, UiTheme.BorderPx), UiTheme.Divider, args.Layer);
             }
         }
@@ -294,7 +293,7 @@ namespace Digi.ScreenSpaceUI
                 borderColor = new Color(borderColor.ToVector4() * tint);
             }
 
-            UiTheme.TA(args.ForegroundAlpha, ref fillColor, ref borderColor);
+            Ui.TA(args.ForegroundAlpha, ref fillColor, ref borderColor);
             UiDraw.CutBox(Rect, UiTheme.CutPx, Corners, fillColor, borderColor, UiTheme.BorderPx, args.Layer);
 
             using(MyScreenSpace.UsingScissorRectanglePixels(Rect, args.Layer))
@@ -347,20 +346,19 @@ namespace Digi.ScreenSpaceUI
 
         protected override void OnDraw(DrawArgs args)
         {
-            float s = UiTheme.Scale;
-            int side = (int)Math.Round(boxSize * s);
+            int side = (int)Math.Round(boxSize * Ui.ToPx);
             var box = new Rectangle(Rect.X, Rect.Y + (Rect.Height - side) / 2, side, side);
 
             Color fillColor = Active ? UiTheme.ButtonFill : UiTheme.ButtonDisabledFill;
             Color borderColor = (Active && (Hovered || Pressed)) ? UiTheme.ButtonHoverBorder : UiTheme.ButtonBorder;
-            UiTheme.TA(args.ForegroundAlpha, ref fillColor, ref borderColor);
+            Ui.TA(args.ForegroundAlpha, ref fillColor, ref borderColor);
 
             UiDraw.CutBox(box, UiTheme.CutPx, Corners, fillColor, borderColor, UiTheme.BorderPx, args.Layer);
 
             if(Checked)
             {
-                int inset = (int)Math.Round(4f * s);
-                var color = UiTheme.TA(Active ? UiTheme.Accent : UiTheme.ScrollThumb, args.ForegroundAlpha);
+                int inset = (int)Math.Round(4f * Ui.ToPx);
+                var color = Ui.TA(Active ? UiTheme.Accent : UiTheme.ScrollThumb, args.ForegroundAlpha);
                 UiDraw.Fill(new Rectangle(box.X + inset, box.Y + inset, box.Width - 2 * inset, box.Height - 2 * inset), color, args.Layer);
             }
 
@@ -441,12 +439,11 @@ namespace Digi.ScreenSpaceUI
 
         void SetFromCursor(Vector2 p)
         {
-            float s = UiTheme.Scale;
-            float boxWidth = Rect.Width - (ShowValue ? ValueWidth * s : 0f);
-            float span = boxWidth - (2f * trackInset + thumbWidth) * s;
+            float boxWidth = Rect.Width - (ShowValue ? ValueWidth * Ui.ToPx : 0f);
+            float span = boxWidth - (2f * trackInset + thumbWidth) * Ui.ToPx;
             if(span <= 0f) return;
 
-            float t = (p.X - PositionAbs.X - (trackInset + thumbWidth * 0.5f) * s) / span;
+            float t = (p.X - PositionAbs.X - (trackInset + thumbWidth * 0.5f) * Ui.ToPx) / span;
             if(t < 0f) t = 0f;
             if(t > 1f) t = 1f;
 
@@ -462,36 +459,35 @@ namespace Digi.ScreenSpaceUI
 
         protected override void OnDraw(DrawArgs args)
         {
-            float s = UiTheme.Scale;
             bool lit = Active && (Hovered || Pressed);
 
-            var box = new Rectangle(Rect.X, Rect.Y, Rect.Width - (ShowValue ? (int)Math.Round(ValueWidth * s) : 0), Rect.Height);
+            var box = new Rectangle(Rect.X, Rect.Y, Rect.Width - (ShowValue ? (int)Math.Round(ValueWidth * Ui.ToPx) : 0), Rect.Height);
 
             Color fillColor = Active ? UiTheme.ButtonFill : UiTheme.ButtonDisabledFill;
             Color borderColor = lit ? UiTheme.ButtonHoverBorder : UiTheme.ButtonBorder;
-            UiTheme.TA(args.ForegroundAlpha, ref fillColor, ref borderColor);
+            Ui.TA(args.ForegroundAlpha, ref fillColor, ref borderColor);
             UiDraw.CutBox(box, 0, UiCorners.None, fillColor, borderColor, UiTheme.BorderPx, args.Layer);
 
-            int inset = (int)Math.Round(trackInset * s);
-            int thumbW = Math.Max(2, (int)Math.Round(thumbWidth * s));
+            int inset = (int)Math.Round(trackInset * Ui.ToPx);
+            int thumbW = Math.Max(2, (int)Math.Round(thumbWidth * Ui.ToPx));
             int trackX = box.X + inset;
             int trackW = box.Width - 2 * inset;
             float t = Max > Min ? (Value - Min) / (Max - Min) : 0f;
             int thumbX = trackX + (int)Math.Round(t * (trackW - thumbW));
-            int trackH = Math.Max(2, (int)Math.Round(4f * s));
-            int pad = (int)Math.Round(8f * s);
+            int trackH = Math.Max(2, (int)Math.Round(4f * Ui.ToPx));
+            int pad = (int)Math.Round(8f * Ui.ToPx);
 
             UiDraw.Fill(new Rectangle(trackX, box.Y + (box.Height - trackH) / 2, trackW, trackH),
-                UiTheme.TA(lit ? UiTheme.SliderLit : UiTheme.SliderTrack, args.ForegroundAlpha), args.Layer);
+                Ui.TA(lit ? UiTheme.SliderLit : UiTheme.SliderTrack, args.ForegroundAlpha), args.Layer);
             UiDraw.Fill(new Rectangle(thumbX, box.Y + pad, thumbW, box.Height - 2 * pad),
-                UiTheme.TA(lit ? UiTheme.SliderLit : UiTheme.SliderThumb, args.ForegroundAlpha), args.Layer);
+                Ui.TA(lit ? UiTheme.SliderLit : UiTheme.SliderThumb, args.ForegroundAlpha), args.Layer);
 
             if(ShowValue)
                 ValueLabel.Draw(PositionAbs, args);
 
             if(Selected && IsVisible)
             {
-                UiDraw.CutBorder(box, 0, UiCorners.None, 1, UiTheme.TA(UiTheme.BorderSelected, args.ForegroundAlpha), args.Layer);
+                UiDraw.CutBorder(box, 0, UiCorners.None, 1, Ui.TA(UiTheme.BorderSelected, args.ForegroundAlpha), args.Layer);
             }
         }
     }
@@ -526,11 +522,11 @@ namespace Digi.ScreenSpaceUI
         {
             Color fillColor = UiTheme.ScrollTrack;
             Color borderColor = UiTheme.ButtonBorder;
-            UiTheme.TA(args.ForegroundAlpha, ref fillColor, ref borderColor);
+            Ui.TA(args.ForegroundAlpha, ref fillColor, ref borderColor);
             UiDraw.CutBox(Rect, UiTheme.CutPx, Corners, fillColor, borderColor, UiTheme.BorderPx, args.Layer);
 
             float v = MathHelper.Saturate(Value); // cap between 0 and 1
-            int inset = UiTheme.BorderPx + (int)Math.Round(2f * UiTheme.Scale);
+            int inset = UiTheme.BorderPx + (int)Math.Round(2f * Ui.ToPx);
             int w = (int)Math.Round((Rect.Width - 2 * inset) * v);
             if(w > 0)
                 UiDraw.Fill(new Rectangle(Rect.X + inset, Rect.Y + inset, w, Rect.Height - 2 * inset), FillColor, args.Layer);
@@ -586,7 +582,7 @@ namespace Digi.ScreenSpaceUI
         {
             float top, length;
             GetThumb(out top, out length);
-            float local = (p.Y - PositionAbs.Y) / UiTheme.Scale;
+            float local = (p.Y - PositionAbs.Y) / Ui.ToPx;
             if(local >= top && local < top + length)
             {
                 dragging = true;
@@ -607,7 +603,7 @@ namespace Digi.ScreenSpaceUI
             float free = Size.Y - length;
             float max = ContentSize - ViewSize;
             if(free > 0f && max > 0f)
-                Offset = ((p.Y - PositionAbs.Y) / UiTheme.Scale - grab) / free * max;
+                Offset = ((p.Y - PositionAbs.Y) / Ui.ToPx - grab) / free * max;
         }
 
         public override void OnMouseUp(Vector2 p, bool inside) { dragging = false; }
@@ -616,9 +612,9 @@ namespace Digi.ScreenSpaceUI
         {
             var bgColor = UiTheme.ScrollTrack;
             var color = (dragging || Hovered) ? UiTheme.ScrollThumbHover : UiTheme.ScrollThumb;
-            UiTheme.TA(args.ForegroundAlpha, ref bgColor, ref color);
+            Ui.TA(args.ForegroundAlpha, ref bgColor, ref color);
 
-            float s = UiTheme.Scale;
+            float s = Ui.ToPx;
             UiDraw.Fill(Rect, bgColor, args.Layer);
 
             float top, length;
@@ -840,7 +836,7 @@ namespace Digi.ScreenSpaceUI
             else
                 fill = UiTheme.ButtonDisabledFill;
 
-            UiTheme.TA(args.ForegroundAlpha, ref fill, ref border);
+            Ui.TA(args.ForegroundAlpha, ref fill, ref border);
             UiDraw.CutBox(Rect, UiTheme.CutPx, Corners, fill, border, UiTheme.BorderPx, args.Layer);
 
             int b = UiTheme.BorderPx;

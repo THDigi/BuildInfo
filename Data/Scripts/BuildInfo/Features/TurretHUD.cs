@@ -110,7 +110,7 @@ namespace Digi.BuildInfo.Features
 
             if(UiContainer.Visible)
             {
-                Vector2 winPx = UiTheme.Resolution * new Vector2(0.7516f, 0.39f);
+                Vector2 winPx = Ui.Resolution * new Vector2(0.7516f, 0.39f);
                 UiContainer.Draw(winPx, new UiElementBase.DrawArgs(MyScreenSpaceLayer.AboveHud, 1f, 1f));
             }
         }

@@ -40,7 +40,7 @@ namespace Digi.ScreenSpaceUI
         {
             try
             {
-                UiTheme.RefreshUserConfig();
+                Ui.RefreshUserConfig();
                 MyAPIGateway.Gui.GuiControlRemoved += ScreenRemoved;
             }
             catch(Exception e)
@@ -73,7 +73,7 @@ namespace Digi.ScreenSpaceUI
                 if(screen.GetType().Name.EndsWith("ScreenOptionsSpace"))
                 {
                     RichText.OptionsExited();
-                    UiTheme.RefreshUserConfig();
+                    Ui.RefreshUserConfig();
                 }
             }
             catch(Exception e)
@@ -87,7 +87,7 @@ namespace Digi.ScreenSpaceUI
             try
             {
                 // done here because it's the earliest in the frame
-                UiTheme.Update();
+                Ui.Update();
             }
             catch(Exception e)
             {
@@ -114,93 +114,50 @@ namespace Digi.ScreenSpaceUI
         Horizontal
     }
 
-    public static class UiTheme
+    public static class Ui
     {
         /// <summary>Window pixels.</summary>
         public static Vector2 Resolution { get; private set; }
-        /// <summary>Full area in layout units.</summary>
+
+        /// <summary>Full area in layout units, AKA resolution scaled.</summary>
         public static Vector2 FullArea { get; private set; }
+
         /// <summary>Safe area in layout units.</summary>
         public static Vector2 SafeArea { get; private set; }
+
         /// <summary>Layout units are 1 px at this safe-area height.</summary>
         public const float ReferenceHeight = 1080f;
-        /// <summary>Window pixels per layout unit.</summary>
-        public static float Scale { get; private set; } = 1f;
-        /// <summary>BorderThickness in window pixels (at least 1).</summary>
-        public static int BorderPx { get; private set; } = 1;
-        /// <summary>CutSize in window pixels.</summary>
-        public static int CutPx { get; private set; } = 10;
+
+        /// <summary>Window pixels per layout unit.
+        /// <para>Multiply lu to get px. Divide px to get lu.</para></summary>
+        public static float ToPx { get; private set; } = 1f;
+
+        /// <summary>Multiply px by this to turn it into layout units.</summary>
+        public static float ToLu { get; private set; } = 1f;
 
         /// <summary>Client's UI opacity setting.</summary>
         public static float OpacityUI { get; private set; }
+
         /// <summary>Client's Background UI opacity setting.</summary>
         public static float OpacityUIBg { get; private set; }
+
         /// <summary>Client's HUD opacity setting.</summary>
         public static float OpacityHUD { get; private set; }
-
-        public static string Font = MyFontEnum.White;
-        public static float TextScale = 0.8f;
-        public static float TitleScale = 0.85f;
-
-        public static Color Text = new Color(226, 233, 238);
-        public static Color LinkText = new Color(120, 190, 235);
-        public static Color LinkHover = new Color(200, 230, 250);
-
-        public static Color PanelFill = new Color(37, 46, 53);
-        public static Color PanelBorder = new Color(58, 74, 86);
-        public static Color ListFill = new Color(41, 54, 62);
-        public static Color Divider = new Color(92, 106, 118);
-        public static Color TooltipFill = new Color(73, 86, 93);
-
-        public static Color ButtonFill = new Color(41, 54, 62);
-        public static Color ButtonHoverFill = new Color(60, 76, 82);
-        public static Color ButtonPressedFill = new Color(91, 115, 123);
-        public static Color ButtonSelectedFill = new Color(135, 180, 197);
-        public static Color ButtonDisabledFill = new Color(87, 127, 147, 210);
-        public static Color ButtonBorder = new Color(63, 71, 79);
-        public static Color ButtonHoverBorder = new Color(112, 117, 122);
-
-        public static Color BorderSelected = new Color(142, 188, 207);
-
-        public static Color Accent = new Color(92, 120, 131);
-        public static Color SliderTrack = new Color(96, 106, 117);
-        public static Color SliderThumb = new Color(128, 138, 148);
-        public static Color SliderLit = new Color(240, 244, 246);
-
-        public static Color ScrollTrack = new Color(33, 45, 54);
-        public static Color ScrollThumb = new Color(70, 84, 96);
-        public static Color ScrollThumbHover = new Color(98, 114, 126);
-
-        public static Color SoftRed = new Color(255, 69, 69);
-
-        public static int BorderThickness = 1;
-        public static int CutSize = 10;
-
-        public static float DefaultWidth = 200f;
-        public static float DefaultContainerHeight = 120f;
-        public static float ButtonHeight = 40f;
-        public static float ButtonSmallHeight = 26f;
-        public static float SliderHeight = 44f;
-        public static float CheckBoxHeight = 28f;
-        public static float ProgressHeight = 24f;
-        public static float TitleHeight = 56f;
-        public static float SeparatorHeight = 9f;
-        public static float ScrollbarWidth = 24f;
-        public static float WheelStep = 100f;
 
         internal static void Update()
         {
             Frame++;
-            RectangleF safe = MyScreenSpace.GetSafeGuiArea();
+            RectangleF safePx = MyScreenSpace.GetSafeGuiArea();
 
-            if(safe.Height <= 0) UiCore.Error($"Safe area is invalid: {safe}");
-            Scale = safe.Height > 0f ? safe.Height / ReferenceHeight : 1f;
+            if(safePx.Height <= 0) UiCore.Error($"Safe area is invalid: {safePx}");
+            ToPx = safePx.Height > 0f ? safePx.Height / ReferenceHeight : 1f;
+            ToLu = 1f / ToPx;
 
             Resolution = MyAPIGateway.Session.Camera?.ViewportSize ?? Vector2.One;
-            FullArea = Resolution * Scale;
-            SafeArea = new Vector2(safe.Width, safe.Height);
-            BorderPx = Math.Max(1, (int)Math.Round(BorderThickness * Scale));
-            CutPx = (int)Math.Round(CutSize * Scale);
+            FullArea = Resolution * ToPx;
+            SafeArea = new Vector2(safePx.Width, safePx.Height) * ToPx;
+            UiTheme.BorderPx = Math.Max(1, (int)Math.Round(UiTheme.BorderThickness * ToPx));
+            UiTheme.CutPx = (int)Math.Round(UiTheme.CutSize * ToPx);
         }
 
         internal static void RefreshUserConfig()
@@ -253,6 +210,69 @@ namespace Digi.ScreenSpaceUI
         public static int Frame;
     }
 
+    public static class UiTheme
+    {
+        public static string Font = MyFontEnum.White;
+        public static float TextScale = 0.8f;
+        public static float TitleScale = 0.85f;
+
+        public static Color Text = new Color(226, 233, 238);
+        public static Color LinkText = new Color(120, 190, 235);
+        public static Color LinkHover = new Color(200, 230, 250);
+
+        public static Color PanelFill = new Color(37, 46, 53);
+        public static Color PanelBorder = new Color(58, 74, 86);
+        public static Color ListFill = new Color(41, 54, 62);
+        public static Color Divider = new Color(92, 106, 118);
+        public static Color TooltipFill = new Color(73, 86, 93);
+
+        public static Color ButtonFill = new Color(41, 54, 62);
+        public static Color ButtonHoverFill = new Color(60, 76, 82);
+        public static Color ButtonPressedFill = new Color(91, 115, 123);
+        public static Color ButtonSelectedFill = new Color(135, 180, 197);
+        public static Color ButtonDisabledFill = new Color(87, 127, 147, 210);
+        public static Color ButtonBorder = new Color(63, 71, 79);
+        public static Color ButtonHoverBorder = new Color(112, 117, 122);
+
+        public static Color BorderSelected = new Color(142, 188, 207);
+
+        public static Color Accent = new Color(92, 120, 131);
+        public static Color SliderTrack = new Color(96, 106, 117);
+        public static Color SliderThumb = new Color(128, 138, 148);
+        public static Color SliderLit = new Color(240, 244, 246);
+
+        public static Color ScrollTrack = new Color(33, 45, 54);
+        public static Color ScrollThumb = new Color(70, 84, 96);
+        public static Color ScrollThumbHover = new Color(98, 114, 126);
+
+        public static Color SoftRed = new Color(245, 69, 69);
+        public static Color SoftYellow = new Color(245, 245, 69);
+        public static Color SoftOrange = new Color(245, 155, 69);
+        public static Color SoftGreen = new Color(69, 245, 69);
+        public static Color SoftCyan = new Color(69, 245, 245);
+
+        public static int BorderThickness = 1;
+        public static int CutSize = 10;
+
+        /// <summary>BorderThickness in window pixels (at least 1).</summary>
+        public static int BorderPx { get; internal set; } = 1;
+
+        /// <summary>CutSize in window pixels.</summary>
+        public static int CutPx { get; internal set; } = 10;
+
+        public static float DefaultWidth = 200f;
+        public static float DefaultContainerHeight = 120f;
+        public static float ButtonHeight = 40f;
+        public static float ButtonSmallHeight = 26f;
+        public static float SliderHeight = 44f;
+        public static float CheckBoxHeight = 28f;
+        public static float ProgressHeight = 24f;
+        public static float TitleHeight = 56f;
+        public static float SeparatorHeight = 9f;
+        public static float ScrollbarWidth = 24f;
+        public static float WheelStep = 100f;
+    }
+
     /// <summary>For calculating transition alpha for custom UIs that don't have a screen to provide it.
     /// <para>Usage: hold a permanent reference, trigger with <see cref="FadeIn(int, bool)"/> and <see cref="FadeOut(int, bool)"/> methods, then retrieve alpha with <see cref="Alpha"/>.</para></summary>
     public class Transition
@@ -264,7 +284,7 @@ namespace Digi.ScreenSpaceUI
         {
             get
             {
-                float deltaSec = (UiTheme.Frame - StartFrame) * MyEngineConstants.UPDATE_STEP_SIZE_IN_SECONDS;
+                float deltaSec = (Ui.Frame - StartFrame) * MyEngineConstants.UPDATE_STEP_SIZE_IN_SECONDS;
                 return Direction == Dir.Out && deltaSec > TransitionSeconds;
             }
         }
@@ -274,7 +294,7 @@ namespace Digi.ScreenSpaceUI
         {
             get
             {
-                float deltaSec = (UiTheme.Frame - StartFrame) * MyEngineConstants.UPDATE_STEP_SIZE_IN_SECONDS;
+                float deltaSec = (Ui.Frame - StartFrame) * MyEngineConstants.UPDATE_STEP_SIZE_IN_SECONDS;
                 return Direction == Dir.In && deltaSec > TransitionSeconds;
             }
         }
@@ -293,7 +313,7 @@ namespace Digi.ScreenSpaceUI
         }
 
         /// <summary>Start fade in</summary>
-        /// <param name="delay">optional delay until starts fading in, in <see cref="UiTheme.Frame"/> units.</param>
+        /// <param name="delay">optional delay until starts fading in, in <see cref="Ui.Frame"/> units.</param>
         /// <param name="once">only triggers fade if not already fading in</param>
         public void FadeIn(int delay = 0, bool once = true)
         {
@@ -302,17 +322,17 @@ namespace Digi.ScreenSpaceUI
                 int offset = 0;
                 if(Direction == Dir.Out) // other fade in progress, use its current stage to not be jarring
                 {
-                    int delta = UiTheme.Frame - StartFrame;
+                    int delta = Ui.Frame - StartFrame;
                     if(delta < (TransitionSeconds * MyEngineConstants.UPDATE_STEPS_PER_SECOND))
                         offset = delta;
                 }
-                StartFrame = (UiTheme.Frame + delay) - offset;
+                StartFrame = (Ui.Frame + delay) - offset;
                 Direction = Dir.In;
             }
         }
 
         /// <summary>Start fade out</summary>
-        /// <param name="delay">optional delay until starts fading out, in <see cref="UiTheme.Frame"/> units.</param>
+        /// <param name="delay">optional delay until starts fading out, in <see cref="Ui.Frame"/> units.</param>
         /// <param name="once">only triggers fade if not already fading out</param>
         public void FadeOut(int delay = 0, bool once = true)
         {
@@ -321,11 +341,11 @@ namespace Digi.ScreenSpaceUI
                 int offset = 0;
                 if(Direction == Dir.In) // other fade in progress, use its current stage to not be jarring
                 {
-                    int delta = UiTheme.Frame - StartFrame;
+                    int delta = Ui.Frame - StartFrame;
                     if(delta < (TransitionSeconds * MyEngineConstants.UPDATE_STEPS_PER_SECOND))
                         offset = delta;
                 }
-                StartFrame = (UiTheme.Frame + delay) - offset;
+                StartFrame = (Ui.Frame + delay) - offset;
                 Direction = Dir.Out;
             }
         }
@@ -335,7 +355,7 @@ namespace Digi.ScreenSpaceUI
         {
             get
             {
-                float deltaSec = (UiTheme.Frame - StartFrame) * MyEngineConstants.UPDATE_STEP_SIZE_IN_SECONDS;
+                float deltaSec = (Ui.Frame - StartFrame) * MyEngineConstants.UPDATE_STEP_SIZE_IN_SECONDS;
                 float alpha = MathHelper.Clamp(deltaSec / TransitionSeconds, 0f, 1f);
                 if(Direction == Dir.In)
                     alpha *= alpha; // MyGuiScreenBase.UpdateTransition() does this as well
@@ -531,21 +551,12 @@ namespace Digi.ScreenSpaceUI
     {
         /// <summary>Relative to the parent, in layout units. Containers overwrite it when they stack.</summary>
         public Vector2 Position;
+
+        /// <summary>In layout units.</summary>
         public Vector2 Size;
 
-        /// <summary>Whether this specific element should be visible. To get whether it actually is visible use <see cref="IsVisible"/> instead.</summary>
+        /// <summary>Whether this specific element should be visible. To get whether its parents are visible use <see cref="IsVisible"/> instead.</summary>
         public bool Visible = true;
-        public bool Enabled = true;
-        /// <summary>When false the mouse passes through (labels, images).</summary>
-        public bool BlocksMouse = true;
-        /// <summary>Takes the space left over along the parent's stacking direction.</summary>
-        public bool FillParentLayout;
-        /// <summary>Optional payload to store for this element.</summary>
-        public object CustomData;
-
-        public string Tooltip;
-
-        public UiElementBase Parent { get; private set; }
 
         /// <summary>Check this and all parents for visibility, if any is not visible this returns false</summary>
         public bool IsVisible
@@ -564,6 +575,23 @@ namespace Digi.ScreenSpaceUI
             }
         }
 
+        /// <summary></summary>
+        public bool Enabled = true;
+
+        /// <summary>When false the mouse passes through (labels, images).</summary>
+        public bool BlocksMouse = true;
+
+        /// <summary>Takes the space left over along the parent's stacking direction.</summary>
+        public bool FillParentLayout = false;
+
+        /// <summary>Optional tooltip that shows up when hovered, (<see cref="UiRoot"/> provides hovering logic).</summary>
+        public string Tooltip;
+
+        /// <summary>Optional payload to store for this element.</summary>
+        public object CustomData;
+
+        public UiElementBase Parent { get; private set; }
+
         public readonly ListReader<UiElementBase> Children;
         readonly List<UiElementBase> _children = new List<UiElementBase>();
 
@@ -571,13 +599,16 @@ namespace Digi.ScreenSpaceUI
         public bool Active { get; internal set; } = true;
 
         public bool Hovered { get; internal set; }
+
         /// <summary>Mainly useful for gamepads</summary>
         public bool Selected { get; internal set; }
+
         public bool Pressed { get; internal set; }
 
         /// <summary>Absolute position in window pixels, refreshed every Draw / HitTest.</summary>
         public Vector2 PositionAbs { get; private set; }
-        /// <summary>Absolute rectangle in window pixels (edges are rounded, so neighbours never gap).</summary>
+
+        /// <summary>Absolute rectangle in window pixels (rounded, so neighbours never gap).</summary>
         public Rectangle Rect { get; private set; }
 
         public UiElementBase()
@@ -616,7 +647,7 @@ namespace Digi.ScreenSpaceUI
         /// <summary>Converts Position / Size from layout units to window pixels. origin = parent's Abs.</summary>
         public void Place(Vector2 origin)
         {
-            float s = UiTheme.Scale;
+            float s = Ui.ToPx;
             PositionAbs = new Vector2(origin.X + Position.X * s, origin.Y + Position.Y * s);
             int x0 = (int)Math.Round(PositionAbs.X);
             int y0 = (int)Math.Round(PositionAbs.Y);
@@ -700,7 +731,7 @@ namespace Digi.ScreenSpaceUI
         {
             if(Selected && IsVisible)
             {
-                UiDraw.CutBorder(Rect, 0, UiCorners.None, 1, UiTheme.TA(UiTheme.BorderSelected, transitionAlpha), layer);
+                UiDraw.CutBorder(Rect, 0, UiCorners.None, 1, Ui.TA(UiTheme.BorderSelected, transitionAlpha), layer);
             }
         }
     }
@@ -1055,7 +1086,7 @@ namespace Digi.ScreenSpaceUI
 
         public void Draw(float transitionAlpha)
         {
-            Draw(Origin, new DrawArgs(Layer, transitionAlpha * UiTheme.OpacityUI, transitionAlpha * UiTheme.OpacityUIBg));
+            Draw(Origin, new DrawArgs(Layer, transitionAlpha * Ui.OpacityUI, transitionAlpha * Ui.OpacityUIBg));
 
             TooltipManager?.Draw();
         }
@@ -1136,12 +1167,12 @@ namespace Digi.ScreenSpaceUI
 
                 Vector2 cursorWinPx;
                 MyScreenSpace.TryGetCursorPositionPixels(out cursorWinPx);
-                cursorWinPx += new Vector2(32, 32) * UiTheme.Scale;
+                cursorWinPx += new Vector2(32, 32) * Ui.ToPx;
 
-                var sizeWinPx = Bg.Size / UiTheme.Scale;
+                var sizeWinPx = Bg.Size / Ui.ToPx;
 
                 // TODO smarter placement
-                if(cursorWinPx.X + sizeWinPx.X > UiTheme.Resolution.X)
+                if(cursorWinPx.X + sizeWinPx.X > Ui.Resolution.X)
                 {
                     cursorWinPx.X -= sizeWinPx.X;
                 }

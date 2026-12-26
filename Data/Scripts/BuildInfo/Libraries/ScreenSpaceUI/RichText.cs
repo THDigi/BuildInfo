@@ -846,7 +846,7 @@ namespace Digi.ScreenSpaceUI
         /// </summary>
         public Vector2 Layout(float maxWidth = float.PositiveInfinity, bool allowSplitWords = false)
         {
-            float themeScale = UiTheme.Scale;
+            float themeScale = Ui.ToPx;
             if(LaidOut
             && allowSplitWords == LayoutSplitWords
             && themeScale == LayoutUiScale
@@ -1065,7 +1065,7 @@ namespace Digi.ScreenSpaceUI
             if(!LaidOut)
                 return;
 
-            float ui = UiTheme.Scale;
+            float ui = Ui.ToPx;
             MyStringId hoveredLinkId = MyStringId.GetOrCompute(hoveredLink); // supports null
 
             for(int l = 0; l < LineCount; l++)
@@ -1112,7 +1112,7 @@ namespace Digi.ScreenSpaceUI
                     }
 
                     if(transitionAlpha < 1f)
-                        UiTheme.TA(transitionAlpha, ref c);
+                        Ui.TA(transitionAlpha, ref c);
 
                     if(kind == ItemKind.Sprite)
                     {
@@ -1148,7 +1148,7 @@ namespace Digi.ScreenSpaceUI
             if(!HasLinks || !LaidOut)
                 return null;
 
-            float ui = UiTheme.Scale;
+            float ui = Ui.ToPx;
 
             for(int l = 0; l < LineCount; l++)
             {

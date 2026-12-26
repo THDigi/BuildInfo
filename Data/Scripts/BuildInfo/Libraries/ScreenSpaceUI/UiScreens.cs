@@ -243,7 +243,7 @@ namespace Digi.ScreenSpaceUI
 
         protected override void OnLayoutChanged()
         {
-            Panel.Position = (UiTheme.SafeArea / 2f) - (Panel.Size / 2f);
+            Panel.Position = (Ui.SafeArea / 2f) - (Panel.Size / 2f);
         }
 
         protected override void HandleInput()
