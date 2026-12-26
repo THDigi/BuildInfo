@@ -968,12 +968,6 @@ namespace Digi.BuildInfo.Features.ModderHelp
             HashSet<string> voxelPlacementAlerted = new HashSet<string>();
             Dictionary<int, List<MySafeZoneTexturesDefinition>> szSkinHashClash = new Dictionary<int, List<MySafeZoneTexturesDefinition>>();
 
-            HashSet<string>[] pairs = new HashSet<string>[] // MyCubeSize enum as index
-            {
-                new HashSet<string>(1024),
-                new HashSet<string>(1024),
-            };
-
             foreach(MyModStorageComponentDefinition comp in MyDefinitionManager.Static.GetEntityComponentDefinitions<MyModStorageComponentDefinition>())
             {
                 if(comp.Context.IsBaseGame)
@@ -985,6 +979,13 @@ namespace Digi.BuildInfo.Features.ModderHelp
 
             if(BuildInfoMod.IsDevMod)
                 Log.Info($"[DEV] Checking block defs mountpoints for masks higher than 3...");
+
+            var blockPairsPerSize = new HashSet<string>[] // MyCubeSize enum as index
+            {
+                new HashSet<string>(1024),
+                new HashSet<string>(1024),
+            };
+            var reportedBlockPairs = new HashSet<string>();
 
             foreach(MyDefinitionBase def in MyDefinitionManager.Static.GetAllDefinitions())
             {
@@ -999,7 +1000,6 @@ namespace Digi.BuildInfo.Features.ModderHelp
                 }
 
                 MyCubeBlockDefinition blockDef = def as MyCubeBlockDefinition;
-
                 if(blockDef != null)
                 {
                     #region Check vanilla mountpoints for new masks
@@ -1015,18 +1015,19 @@ namespace Digi.BuildInfo.Features.ModderHelp
                     }
                     #endregion
 
-                    #region Check BlockPairName violations, must include ALL blocks, modded or not
+                    #region Check BlockPairName violations, must include ALL blocks, modded or not, otherwise it's not accurate
                     int cubeSizeInt = (int)blockDef.CubeSize;
-                    if(cubeSizeInt < 0 || cubeSizeInt >= pairs.Length)
+                    if(cubeSizeInt < 0 || cubeSizeInt >= blockPairsPerSize.Length)
                     {
                         Log.Info($"WARNING: Block {blockDef.Id} uses non-standard size: {blockDef.CubeSize} ({cubeSizeInt}), skipped from BlockPairName checks...");
                     }
                     else
                     {
-                        HashSet<string> set = pairs[cubeSizeInt];
+                        HashSet<string> set = blockPairsPerSize[cubeSizeInt];
                         if(!set.Add(blockDef.BlockPairName)) // failed to add, already added for this size, therefore warning time!
                         {
-                            ReportBlockPairError(blockDef);
+                            if(reportedBlockPairs.Add(blockDef.BlockPairName)) // report only once per blockpairname
+                                ReportBlockPair(blockDef);
                         }
                     }
                     #endregion
@@ -1308,6 +1309,9 @@ namespace Digi.BuildInfo.Features.ModderHelp
                 }
             }
 
+            blockPairsPerSize = null;
+            reportedBlockPairs = null;
+
             foreach(var def in MyDefinitionManager.Static.GetAllDefinitions<MyDefinitionBase>())
             {
                 if(def == null) continue;
@@ -1463,10 +1467,10 @@ namespace Digi.BuildInfo.Features.ModderHelp
             }
         }
 
-        void ReportBlockPairError(MyCubeBlockDefinition anyOfTheBlocks)
+        void ReportBlockPair(MyCubeBlockDefinition anyOfTheBlocks)
         {
-            List<MyCubeBlockDefinition> defsWithThisPair = new List<MyCubeBlockDefinition>(4);
-            MyCubeBlockDefinition defForError = anyOfTheBlocks;
+            List<MyCubeBlockDefinition> defsWithThisPair = new List<MyCubeBlockDefinition>(8);
+            HashSet<string> mods = new HashSet<string>(8);
             int small = 0;
             int large = 0;
 
@@ -1481,8 +1485,7 @@ namespace Digi.BuildInfo.Features.ModderHelp
                 else if(otherBlockDef.CubeSize == MyCubeSize.Large)
                     large++;
 
-                if(!otherBlockDef.Context.IsBaseGame)
-                    defForError = otherBlockDef;
+                mods.Add(otherDef.Context.GetName());
 
                 defsWithThisPair.Add(otherBlockDef);
             }
@@ -1490,20 +1493,41 @@ namespace Digi.BuildInfo.Features.ModderHelp
             if(small > 1 || large > 1)
             {
                 var sb = new StringBuilder(1024);
-
-                sb.Append("The BlocKPairName '").Append(anyOfTheBlocks.BlockPairName).Append("' is referenced by ").Append(small).Append(" SmallGrid blocks and ").Append(large).Append(" LargeGrid blocks. It should be a maximum of 1 in each!");
+                sb.Append("The BlocKPairName '").Append(anyOfTheBlocks.BlockPairName).Append("' is referenced by ").Append(small).Append(" SmallGrid blocks and ").Append(large).Append(" LargeGrid blocks. It should be a maximum of 1 block in each size because blocks get hidden, which may be intentional.");
                 sb.Append("\nList of blocks found:");
+
+                var group = MyDefinitionManager.Static.GetDefinitionGroup(anyOfTheBlocks.BlockPairName);
+                if(group == null) throw new Exception("null BlockPairName group???");
 
                 foreach(MyCubeBlockDefinition otherBlockDef in defsWithThisPair)
                 {
-                    sb.Append("\n    ").Append(MyEnum<MyCubeSize>.GetName(otherBlockDef.CubeSize)).Append("Grid, ID: ").Append(otherBlockDef.Id.ToShortString()).Append(", Name: '").Append(otherBlockDef.DisplayNameText).Append("', By: ").Append(otherBlockDef.Context.GetNameAndId());
+                    sb.Append('\n');
+                    if((otherBlockDef.CubeSize == MyCubeSize.Large && group.Large == otherBlockDef)
+                    || (otherBlockDef.CubeSize == MyCubeSize.Small && group.Small == otherBlockDef))
+                        sb.Append("[visible] ");
+                    else
+                        sb.Append("[hidden] ");
+
+                    sb.Append(MyEnum<MyCubeSize>.GetName(otherBlockDef.CubeSize)).Append("Grid");
+                    sb.Append(", ID: ").Append(otherBlockDef.Id.ToShortString());
+                    sb.Append(", DisplayName: '").Append(otherBlockDef.DisplayNameText).Append("'");
+                    sb.Append(", Public: ").Append(otherBlockDef.Public);
+                    sb.Append(", By: ").Append(otherBlockDef.Context.GetNameAndId());
                 }
 
-                ModProblem(defForError, sb.ToString(), shownForPublishedMods: true);
+                sb.Append("\n( [visible] are the ones that the game picked for the final pairing )");
+
+                string text = sb.ToString();
+                if(mods.Count > 1)
+                    SharedHint(text, shownForPublishedMods: true);
+                else
+                    ModHint(anyOfTheBlocks, text, shownForPublishedMods: true);
             }
             else
             {
-                Log.Error($"Found a pair conflict but then couldn't find more than 1 per size... some bugs here, please report to author with the world or at least the mod involved: {anyOfTheBlocks.Context?.GetNameAndId()}.");
+                Log.Error($@"Found a pair conflict but then couldn't find more than 1 per size...
+some bugs here, please report to BuildInfo's author with the world or at least the mods involved:
+ - {string.Join("\n - ", mods)}.");
             }
         }
 
@@ -1895,6 +1919,20 @@ namespace Digi.BuildInfo.Features.ModderHelp
             MyDefinitionErrors.Add(context, $"{CustomMsg}{message}", TErrorSeverity.Notice, writeToLog: false);
             MyLog.Default.WriteLine($"BuildInfo ModderHelp: {message}");
             Log.Info($"[ModderHelp] {message}");
+            Interlocked.Increment(ref ModHints);
+        }
+
+        public void SharedHint(string text, bool shownForPublishedMods = false)
+        {
+            if(!shownForPublishedMods)
+                text += MessageForLocalModsOnly;
+
+            var fakeContext = new MyModContext();
+            fakeContext.Init("(multiple mods)", "");
+
+            MyDefinitionErrors.Add(fakeContext, $"{CustomMsg}{text}", TErrorSeverity.Notice, writeToLog: false);
+            MyLog.Default.WriteLine($"BuildInfo ModderHelp: {text}");
+            Log.Info($"[ModderHelp] {text}");
             Interlocked.Increment(ref ModHints);
         }
 
