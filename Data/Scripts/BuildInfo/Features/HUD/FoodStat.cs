@@ -12,26 +12,32 @@ namespace Digi.BuildInfo.Features.HUD
 
         protected override void UpdateBeforeSim(ref float current, ref float min, ref float max)
         {
+            current = 0f;
+            min = 0f;
+            max = 1f;
+
             IMyCharacter chr = MyAPIGateway.Session?.Player?.Character;
             if(chr == null)
                 return;
 
             MyCharacterStatComponent statComp = chr.Components.Get<MyCharacterStatComponent>()
                                              ?? chr.Components.Get<MyEntityStatComponent>() as MyCharacterStatComponent;
-            if(statComp == null)
+
+            var foodStat = statComp?.Food;
+            if(foodStat == null)
                 return;
 
             if(!Main.Config.FoodOverride.Value)
             {
                 current = statComp.FoodRatio;
-                min = 0;
-                max = 1;
+                min = 0f;
+                max = 1f;
             }
             else
             {
-                current = statComp.Food.Value;
-                min = statComp.Food.MinValue;
-                max = statComp.Food.MaxValue;
+                current = foodStat.Value;
+                min = foodStat.MinValue;
+                max = foodStat.MaxValue;
             }
         }
 
