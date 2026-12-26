@@ -72,6 +72,8 @@ namespace Digi.BuildInfo.Features.MultiTool
         readonly string[] Icons = new string[1];
         public const string BlockPairName = "MultiTool";
 
+        public const string IdForIcon = "CubeBlock/BuildInfo_MultiTool_Large";
+
         const int BigIconSizePx = 64;
 
         const int MaxVisibleInstruments = 7;

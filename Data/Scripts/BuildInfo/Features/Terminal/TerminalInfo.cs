@@ -27,6 +27,7 @@ using VRage.Game.Entity;
 using VRage.Game.ModAPI;
 using VRage.Game.ObjectBuilders.Components;
 using VRage.Game.ObjectBuilders.Definitions;
+using VRage.Library.Utils;
 using VRage.ObjectBuilders;
 using VRage.Utils;
 using VRageMath;
@@ -1078,18 +1079,11 @@ namespace Digi.BuildInfo.Features.Terminal
 
         void Suffix_PowerSources(IMyTerminalBlock block, StringBuilder info, MyResourceDistributorComponent distributor, bool lite = false)
         {
-#if VERSION_190 || VERSION_191 || VERSION_192 || VERSION_193 || VERSION_194 || VERSION_195 || VERSION_196 || VERSION_197 || VERSION_198 // HACK: backwards compatible
-            MyResourceStateEnum state = distributor.ResourceStateByType(MyResourceDistributorComponent.ElectricityId);
-            float required = distributor.TotalRequiredInputByType(MyResourceDistributorComponent.ElectricityId);
-            float available = distributor.MaxAvailableResourceByType(MyResourceDistributorComponent.ElectricityId);
-            float hoursLeft = distributor.RemainingFuelTimeByType(MyResourceDistributorComponent.ElectricityId);
-#else
             MyCubeGrid internalGrid = (MyCubeGrid)block.CubeGrid;
             MyResourceStateEnum state = distributor.ResourceStateByType(MyResourceDistributorComponent.ElectricityId, grid: internalGrid);
             float required = distributor.TotalRequiredInputByType(MyResourceDistributorComponent.ElectricityId, grid: internalGrid);
             float available = distributor.MaxAvailableResourceByType(MyResourceDistributorComponent.ElectricityId, grid: internalGrid);
             float hoursLeft = distributor.RemainingFuelTimeByType(MyResourceDistributorComponent.ElectricityId, grid: internalGrid);
-#endif
 
             if(info.Length > 0)
                 info.Append('\n');
@@ -1097,12 +1091,12 @@ namespace Digi.BuildInfo.Features.Terminal
             info.Append("Ship power: ");
             switch(state)
             {
-                case MyResourceStateEnum.Disconnected: info.Append("Disconnected!"); break;
-                case MyResourceStateEnum.NoPower: info.Append("No power!"); break;
                 case MyResourceStateEnum.Ok: info.Append("OK"); break;
-                case MyResourceStateEnum.OverloadAdaptible: info.Append("Minor Overload!"); break;
-                case MyResourceStateEnum.OverloadBlackout: info.Append("Heavy Overload!"); break;
-                default: info.Append(state.ToString()); break;
+                case MyResourceStateEnum.NoPower: info.Append("No power!"); break;
+                case MyResourceStateEnum.Disrupted: info.Append("Disrupted!"); break;
+                case MyResourceStateEnum.OverloadAdaptible:
+                case MyResourceStateEnum.OverloadBlackout: info.Append("Overload!"); break;
+                default: info.Append(MyEnum<MyResourceStateEnum>.GetName(state)); break;
             }
             info.Append('\n');
 
